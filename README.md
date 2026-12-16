@@ -109,9 +109,10 @@ backend\start.cmd
 
 仓库内置 `.devcontainer/`，新成员无需在本机安装 Java、Node、PostgreSQL，打开即可开发。
 
-- `devcontainer.json`：用 `dockerComposeFile` 起 `dev` 服务，工作目录 `/workspaces/asset-manager`；features 安装 Java 17（含 Maven）与 Node 20；转发 8000 / 8080 / 5432；容器创建后执行 `post-create.sh`。
+- `devcontainer.json`：用 `dockerComposeFile` 起 `dev` 服务，工作目录 `/workspaces/asset-manager`；features 安装 Java 17（含 Maven）与 Node 20；转发 8000 / 8080 / 5432；容器创建后执行 `post-create.sh`，每次启动执行 `start-dev.sh` 自动拉起前后端。
 - `docker-compose.yml`：`dev` 容器（`mcr.microsoft.com/devcontainers/base:ubuntu`）挂载仓库，注入 `DB_URL=jdbc:postgresql://db:5432/asset_manager`、`DB_USERNAME` / `DB_PASSWORD = asset_manager`、`SERVER_PORT=8080`，等 `db` 健康后启动；`db` 为 `postgres:15`，健康检查用 `pg_isready`，数据落在 `postgres-data` 卷；`frontend/node_modules` 与 `backend/target` 各用一个命名卷隔离（`frontend-node-modules`、`backend-target`）。
 - `post-create.sh`：进入 `frontend` 执行 `npm install`，失败即退出；不安装 Node / Java 本身（由 features 提供）。
+- `start-dev.sh` / `stop-dev.sh`：容器启动后自动拉起 / 停止后端与前端，日志与 PID 在 `/tmp/asset-manager/`。
 
 使用方式：
 
@@ -143,6 +144,8 @@ docker volume rm $(docker volume ls -q --filter name=frontend-node-modules) $(do
 
 容器内启动：
 
+容器启动后 `postStartCommand` 会自动执行 `.devcontainer/start-dev.sh` 拉起前后端，一般无需手动启动；下面的命令仅在需要手动接管时使用。
+
 ```bash
 # 后端：数据库已由 db 服务提供，环境变量已注入
 cd backend && mvn spring-boot:run
@@ -151,7 +154,18 @@ cd backend && mvn spring-boot:run
 cd frontend && npm run dev -- --host 0.0.0.0
 ```
 
-> 说明：当前开发环境没有 Docker / Java / PostgreSQL，**未实机启动容器**，仅校验了 `devcontainer.json` 的 JSON 语法、`docker-compose.yml` 的 YAML 语法与 `post-create.sh` 的 shell 语法。
+**自动启动与热更新**
+
+- 每次容器启动（`postStartCommand`）都会执行 `start-dev.sh`：后端 `mvn spring-boot:run`（8080）、前端 `npm run dev -- --host 0.0.0.0`（8000）在后台拉起，脚本立即返回，就绪等待在后台完成，不阻塞容器启动。
+- 数据库由 compose 的 `db` 服务负责，`dev` 已 `depends_on: db: service_healthy`，脚本不再单独判断 `pg_isready`。
+- 已在运行则跳过：先用 `http://127.0.0.1:8080/actuator/health` 与 `http://127.0.0.1:8000/` 判断，其次检查 PID 文件，端口被其他进程占用时只记录提示、不重复启动。
+- 日志与 PID 都在 `/tmp/asset-manager/`：`backend.log`、`frontend.log`、`status.log`（启动与就绪状态）、`backend.pid`、`frontend.pid`。
+- 停止 / 重启：`bash .devcontainer/stop-dev.sh` 停止两个进程；`bash .devcontainer/start-dev.sh` 重新拉起（或重建容器）。
+- 后端热更新：改了 Java 后由 Java 扩展自动编译到 `target/classes`（`java.autobuild.enabled: true`），`spring-boot-devtools` 监听到 classpath 变化后自动重启，无需手动 `mvn`。
+- 前端热更新：Vite HMR 直接生效；`server.watch` 已开 `usePolling: true`（`interval: 300`），Windows 挂载到容器时也能监听到文件变化；端口固定 8000（`strictPort`）。
+- 首次启动时 Maven 需要下载依赖（可能数分钟），期间 `status.log` 会显示后端仍在等待；后续启动会快很多。
+
+> 说明：当前开发环境没有 Docker / Java / PostgreSQL，**未实机启动容器**，仅校验了 `devcontainer.json` 的 JSON 语法、`docker-compose.yml` 的 YAML 语法与 `.devcontainer/*.sh` 的 shell 语法。
 
 ## 五、容器启动（一键）
 

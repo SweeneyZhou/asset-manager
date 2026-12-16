@@ -12,6 +12,11 @@ export default defineConfig(({ mode }) => {
       host: true,
       port: 8000,
       strictPort: true,
+      // Windows / macOS 挂载到容器时 inotify 可能收不到事件，改用轮询保证 HMR
+      watch: {
+        usePolling: true,
+        interval: 300,
+      },
       proxy: {
         '/api': {
           target: proxyTarget,
