@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { DatePicker, Form, InputNumber, Modal, message } from 'antd';
+import { DatePicker, Form, InputNumber, Modal } from 'antd';
+import { message } from '../../utils/feedback';
 import type { Dayjs } from 'dayjs';
 import { parseDay, toAmount, today } from '../../utils/format';
 import { amountRules } from '../../utils/validation';

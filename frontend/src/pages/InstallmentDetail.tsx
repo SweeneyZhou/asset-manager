@@ -1,25 +1,8 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
-  Alert,
-  Button,
-  Card,
-  Col,
-  DatePicker,
-  Empty,
-  Form,
-  InputNumber,
-  Modal,
-  Popconfirm,
-  Row,
-  Space,
-  Spin,
-  Statistic,
-  Table,
-  Tag,
-  Typography,
-  message,
-} from 'antd';
+  Alert, Button, Card, Col, DatePicker, Empty, Form, InputNumber, Modal, Popconfirm, Row, Space, Spin, Statistic, Table, Tag, Typography } from 'antd';
+import { message } from '../utils/feedback';
 import type { ColumnsType } from 'antd/es/table';
 import type { Dayjs } from 'dayjs';
 import { api } from '../api/client';

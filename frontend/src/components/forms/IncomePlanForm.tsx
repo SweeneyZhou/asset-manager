@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { DatePicker, Form, Input, InputNumber, Modal, Select, message } from 'antd';
+import { DatePicker, Form, Input, InputNumber, Modal, Select } from 'antd';
+import { message } from '../../utils/feedback';
 import type { Dayjs } from 'dayjs';
 import { api } from '../../api/client';
 import type { AccountView, CategoryView } from '../../api/types';

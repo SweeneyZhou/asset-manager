@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Button, Descriptions, Form, Input, InputNumber, List, Modal, Select, Space, Tag, Typography, message } from 'antd';
+import { Button, Descriptions, Form, Input, InputNumber, List, Modal, Select, Space, Tag, Typography } from 'antd';
+import { message } from '../../utils/feedback';
 import { PlusOutlined } from '@ant-design/icons';
 import { api } from '../../api/client';
 import type { CategoryView, IntervalView } from '../../api/types';

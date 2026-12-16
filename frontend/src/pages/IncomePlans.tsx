@@ -1,18 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Alert,
-  Button,
-  Card,
-  Empty,
-  Popconfirm,
-  Space,
-  Spin,
-  Table,
-  Tag,
-  Typography,
-  message,
-} from 'antd';
+  Alert, Button, Card, Empty, Popconfirm, Space, Spin, Table, Tag, Typography } from 'antd';
+import { message } from '../utils/feedback';
 import type { ColumnsType } from 'antd/es/table';
 import { PlusOutlined } from '@ant-design/icons';
 import { api } from '../api/client';

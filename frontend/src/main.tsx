@@ -1,11 +1,12 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
-import { ConfigProvider } from 'antd';
+import { App as AntApp, ConfigProvider } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
 import dayjs from 'dayjs';
 import 'dayjs/locale/zh-cn';
 import App from './App';
+import MessageBridge from './components/MessageBridge';
 import 'antd/dist/reset.css';
 import './styles/global.css';
 
@@ -41,7 +42,10 @@ createRoot(container).render(
       }}
     >
       <BrowserRouter>
-        <App />
+        <AntApp>
+          <MessageBridge />
+          <App />
+        </AntApp>
       </BrowserRouter>
     </ConfigProvider>
   </StrictMode>,

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Alert, Button, Card, Col, Empty, Popconfirm, Row, Segmented, Space, Spin, Statistic, Tag, Typography, message } from 'antd';
+import { Alert, Button, Card, Col, Empty, Popconfirm, Row, Segmented, Space, Spin, Statistic, Tag, Typography } from 'antd';
+import { message } from '../utils/feedback';
 import { PlusOutlined } from '@ant-design/icons';
 import { api } from '../api/client';
 import { useApp } from '../AppContext';

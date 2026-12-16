@@ -6,8 +6,14 @@ body,
 
 body {
   margin: 0;
+  overflow-x: hidden;
   background: #f5f7fa;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', Roboto, sans-serif;
+}
+
+#root {
+  max-width: 100%;
+  overflow-x: hidden;
 }
 
 /* 整体框架 */
@@ -290,8 +296,147 @@ body {
   font-size: 12px;
 }
 
-@media (max-width: 768px) {
+/* 手机顶栏与抽屉 */
+.app-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: auto;
+  line-height: normal;
+  padding: calc(8px + env(safe-area-inset-top)) 12px 8px;
+  background: #fff;
+  border-bottom: 1px solid #f0f0f0;
+}
+
+.app-header__menu {
+  width: 40px;
+  height: 40px;
+}
+
+.app-header__title {
+  flex: 1;
+  min-width: 0;
+  font-size: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app-header__badge {
+  display: inline-flex;
+  padding: 8px;
+}
+
+.app-drawer {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.app-main {
+  min-width: 0;
+}
+
+.app-brand--compact {
+  justify-content: center;
+  padding-inline: 0;
+}
+
+/* 平板：内容区留白略收，Sider 可折叠 */
+@media (min-width: 768px) and (max-width: 1023px) {
   .app-content {
+    padding: 20px 20px calc(24px + env(safe-area-inset-bottom));
+  }
+}
+
+/* 桌面：保持原有留白 */
+@media (min-width: 1024px) {
+  .app-content {
+    padding: 24px 24px calc(24px + env(safe-area-inset-bottom));
+  }
+}
+
+/* 手机：抽屉导航、全宽内容、接近全屏的弹窗、触控尺寸 */
+@media (max-width: 767px) {
+  .app-content {
+    padding: 16px 12px calc(16px + env(safe-area-inset-bottom));
+  }
+
+  .page-header__title {
+    font-size: 20px !important;
+  }
+
+  .stat-card .ant-statistic-content {
+    font-size: 22px;
+  }
+
+  .ant-card-body {
     padding: 16px;
+  }
+
+  .ant-modal {
+    top: 8px;
+    width: calc(100vw - 16px) !important;
+    max-width: calc(100vw - 16px);
+    margin: 8px auto;
+    padding-bottom: 8px;
+  }
+
+  .ant-modal .ant-modal-content {
+    padding: 16px;
+  }
+
+  .ant-modal .ant-modal-header {
+    margin-bottom: 12px;
+  }
+
+  .ant-modal .ant-modal-body {
+    max-height: calc(100dvh - 200px);
+    overflow-y: auto;
+  }
+
+  .ant-btn {
+    min-height: 40px;
+  }
+
+  .ant-btn-sm {
+    min-height: 32px;
+  }
+
+  .ant-input,
+  .ant-input-number,
+  .ant-picker,
+  .ant-select .ant-select-selector {
+    min-height: 38px;
+  }
+
+  .login {
+    padding: 16px;
+    padding-bottom: calc(16px + env(safe-area-inset-bottom));
+  }
+
+  .login__card {
+    max-width: 100%;
+  }
+
+  .flow-row {
+    flex-wrap: wrap;
+  }
+
+  .flow-row .ant-input {
+    flex: 1 1 100%;
+  }
+
+  .entry__actions {
+    flex-wrap: wrap;
+  }
+
+  .preview-box .ant-descriptions-item-label,
+  .preview-box .ant-descriptions-item-content {
+    display: block;
   }
 }
