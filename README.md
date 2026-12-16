@@ -125,6 +125,7 @@ backend\start.cmd
 - `frontend-node-modules`：挂到 `frontend/node_modules`。容器里 `npm install` 的产物留在卷内，不会写进宿主机工作区；宿主机（可能是 Windows/macOS）已有的 `node_modules` 也不会被带进容器。
 - `backend-target`：挂到 `backend/target`。Maven 构建产物同理隔离，避免宿主机与容器的 class/jar 互相干扰。
 - 两者都设置 `volume.nocopy: true`，首次创建空卷时不会把工作区已有内容复制进卷。
+- 空卷默认可能归 root 所有，`post-create.sh` 会在 `npm install` 之前用 `sudo mkdir -p` 建好这两个目录并 `chown` 给容器用户（已是 root 时跳过），因此首次重建无需手动改权限。
 
 **只重置这两个依赖卷**（不要动 `postgres-data`，删除它会清空数据库）：
 
