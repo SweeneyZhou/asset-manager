@@ -37,6 +37,7 @@ public class HealthController {
     private final String applicationName;
     private final boolean detailed;
     private final String version;
+    private final String environmentName;
     private final Environment environment;
     private final DataSource dataSource;
     private final RuntimeMXBean runtimeMXBean;
@@ -47,16 +48,18 @@ public class HealthController {
             @Value("${spring.application.name:asset-manager-backend}") String applicationName,
             @Value("${app.health.detailed:false}") boolean detailed,
             @Value("${app.version:0.1.0}") String version,
+            @Value("${app.environment.name:}") String environmentName,
             Environment environment,
             DataSource dataSource
     ) {
-        this(applicationName, detailed, version, environment, dataSource, ManagementFactory.getRuntimeMXBean());
+        this(applicationName, detailed, version, environmentName, environment, dataSource, ManagementFactory.getRuntimeMXBean());
     }
 
     HealthController(
             String applicationName,
             boolean detailed,
             String version,
+            String environmentName,
             Environment environment,
             DataSource dataSource,
             RuntimeMXBean runtimeMXBean
@@ -64,6 +67,7 @@ public class HealthController {
         this.applicationName = applicationName;
         this.detailed = detailed;
         this.version = version;
+        this.environmentName = environmentName;
         this.environment = environment;
         this.dataSource = dataSource;
         this.runtimeMXBean = runtimeMXBean;
@@ -83,7 +87,7 @@ public class HealthController {
                 SERVICE_NAME,
                 version,
                 activeProfile(),
-                isDev() ? "开发环境" : "非开发环境",
+                profileText(),
                 OffsetDateTime.now(),
                 formatUptime(runtimeMXBean.getUptime()),
                 database,
@@ -98,6 +102,16 @@ public class HealthController {
     private String activeProfile() {
         String[] profiles = environment.getActiveProfiles();
         return profiles.length > 0 ? profiles[0] : "default";
+    }
+
+    /**
+     * 环境名称优先取 app.environment.name（如容器里的「开发环境」），未配置时回退到 profile 判断。
+     */
+    private String profileText() {
+        if (environmentName != null && !environmentName.isBlank()) {
+            return environmentName.trim();
+        }
+        return isDev() ? "开发环境" : "非开发环境";
     }
 
     /**

@@ -31,7 +31,7 @@ class HealthControllerTest {
     void defaultProfileReturnsCompactResponse() {
         DataSource dataSource = mock(DataSource.class);
         HealthController controller = new HealthController(
-                APPLICATION_NAME, false, VERSION, new MockEnvironment(), dataSource);
+                APPLICATION_NAME, false, VERSION, "", new MockEnvironment(), dataSource);
 
         Object response = controller.health();
 
@@ -48,7 +48,7 @@ class HealthControllerTest {
     void defaultProfileEndpointHasNoDetailFields() throws Exception {
         MockMvc mockMvc = MockMvcBuilders
                 .standaloneSetup(new HealthController(
-                        APPLICATION_NAME, false, VERSION, new MockEnvironment(), mock(DataSource.class)))
+                        APPLICATION_NAME, false, VERSION, "", new MockEnvironment(), mock(DataSource.class)))
                 .build();
 
         mockMvc.perform(get("/api/health"))
@@ -72,7 +72,7 @@ class HealthControllerTest {
         when(connection.getMetaData()).thenReturn(metadata);
         when(metadata.getDatabaseProductName()).thenReturn("PostgreSQL");
 
-        HealthController controller = new HealthController(APPLICATION_NAME, true, VERSION, environment, dataSource);
+        HealthController controller = new HealthController(APPLICATION_NAME, true, VERSION, "", environment, dataSource);
         Object response = controller.health();
 
         assertThat(response).isInstanceOf(HealthDetailResponse.class);
@@ -107,7 +107,7 @@ class HealthControllerTest {
         when(metadata.getDatabaseProductName()).thenReturn("PostgreSQL");
 
         MockMvc mockMvc = MockMvcBuilders
-                .standaloneSetup(new HealthController(APPLICATION_NAME, true, VERSION, environment, dataSource))
+                .standaloneSetup(new HealthController(APPLICATION_NAME, true, VERSION, "", environment, dataSource))
                 .build();
 
         mockMvc.perform(get("/api/health"))
@@ -128,7 +128,7 @@ class HealthControllerTest {
         when(dataSource.getConnection()).thenThrow(new SQLException(
                 "jdbc:postgresql://db:5432/asset_manager?user=asset_manager&password=top-secret"));
 
-        HealthController controller = new HealthController(APPLICATION_NAME, true, VERSION, environment, dataSource);
+        HealthController controller = new HealthController(APPLICATION_NAME, true, VERSION, "", environment, dataSource);
         HealthDetailResponse detail = (HealthDetailResponse) controller.health();
 
         assertThat(detail.status()).isEqualTo("DEGRADED");
@@ -139,5 +139,33 @@ class HealthControllerTest {
 
         String json = new ObjectMapper().registerModule(new JavaTimeModule()).writeValueAsString(detail);
         assertThat(json).doesNotContain("top-secret", "jdbc:postgresql", "user=", "password=");
+    }
+
+    @Test
+    void configuredEnvironmentNameIsUsedAsProfileText() throws Exception {
+        // 不启用 dev profile，仅通过 app.environment.name 指定环境名称
+        MockEnvironment environment = new MockEnvironment();
+
+        DataSource dataSource = mock(DataSource.class);
+        Connection connection = mock(Connection.class);
+        DatabaseMetaData metadata = mock(DatabaseMetaData.class);
+        when(dataSource.getConnection()).thenReturn(connection);
+        when(connection.isValid(2)).thenReturn(true);
+        when(connection.getMetaData()).thenReturn(metadata);
+        when(metadata.getDatabaseProductName()).thenReturn("PostgreSQL");
+
+        HealthController controller = new HealthController(
+                APPLICATION_NAME, true, VERSION, "开发环境", environment, dataSource);
+        HealthDetailResponse detail = (HealthDetailResponse) controller.health();
+
+        assertThat(detail.profile()).isEqualTo("default");
+        assertThat(detail.profileText()).isEqualTo("开发环境");
+        assertThat(detail.status()).isEqualTo("UP");
+        assertThat(detail.statusText()).isEqualTo("正常");
+        assertThat(detail.serviceName()).isEqualTo("个人资产管理系统");
+        assertThat(detail.uptime()).startsWith("运行 ").endsWith("秒");
+        assertThat(detail.database().statusText()).isEqualTo("连接正常");
+        assertThat(detail.database().product()).isEqualTo("PostgreSQL");
+        assertThat(detail.jvm().usedMemory()).startsWith("已用 ").endsWith(" MB");
     }
 }

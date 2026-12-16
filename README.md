@@ -162,7 +162,7 @@ cd frontend && npm run dev -- --host 0.0.0.0
 - 日志与 PID 都在 `/tmp/asset-manager/`：`backend.log`、`frontend.log`、`status.log`（启动与就绪状态）、`backend.pid`、`frontend.pid`。
 - 停止 / 重启：`bash .devcontainer/stop-dev.sh` 停止两个进程；`bash .devcontainer/start-dev.sh` 重新拉起（或重建容器）。
 - 后端热更新：改了 Java 后由 Java 扩展自动编译到 `target/classes`（`java.autobuild.enabled: true`），`spring-boot-devtools` 监听到 classpath 变化后自动重启，无需手动 `mvn`。
-- 健康检查：容器本身就是开发环境，compose 已设置 `APP_HEALTH_DETAILED: "true"`，访问 `/api/health` 返回数据库、JVM、运行时长等中文详情，不再依赖 Spring dev profile；`backend/start.cmd` 仍在本地手动启用 dev profile。生产未设置该变量，默认 `false`，只返回精简的 `status` / `service` / `serverTime`。
+- 健康检查：容器本身就是开发环境，compose 已设置 `APP_HEALTH_DETAILED: "true"` 与 `APP_ENV_NAME: 开发环境`，访问 `/api/health` 返回数据库、JVM、运行时长等中文详情，`profileText` 直接显示「开发环境」，不再依赖 Spring dev profile；`backend/start.cmd` 仍在本地手动启用 dev profile。生产未设置这两个变量，默认 `false`，只返回精简的 `status` / `service` / `serverTime`。
 - 前端热更新：Vite HMR 直接生效；`server.watch` 已开 `usePolling: true`（`interval: 300`），Windows 挂载到容器时也能监听到文件变化；端口固定 8000（`strictPort`）。
 - 首次启动时 Maven 需要下载依赖（可能数分钟），期间 `status.log` 会显示后端仍在等待；后续启动会快很多。
 
@@ -197,6 +197,8 @@ docker compose down          # 保留数据卷
 | `APP_AUTH_USERNAME` / `APP_AUTH_PASSWORD` | admin / 空 | 单用户账号密码（开启鉴权时密码必填） |
 | `APP_CORS_ALLOWED_ORIGINS` | localhost:8000 | 允许跨域来源 |
 | `APP_VERSION` | 0.1.0 | `/api/system/info` 展示 |
+| `APP_HEALTH_DETAILED` | false | `/api/health` 是否返回详情（容器里为 true） |
+| `APP_ENV_NAME` | 空 | 健康详情里的环境名称（如「开发环境」），为空时按 profile 判断 |
 | `VITE_API_BASE_URL` | /api | 前端 API 基础地址（构建期） |
 | `VITE_DEV_PROXY_TARGET` | http://localhost:8080 | 本地开发代理目标 |
 
