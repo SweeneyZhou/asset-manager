@@ -68,7 +68,7 @@ npm run dev                  # http://localhost:5173
 
 ## 三、Windows 启动（CMD 脚本）
 
-`backend/start.cmd` 与 `frontend/start.cmd` 用于 Windows 双击启动，脚本**只检查运行环境，不安装任何环境与依赖**。
+`backend/start.cmd` 与 `frontend/start.cmd` 用于 Windows 双击启动。两个脚本都只检查运行环境，**不会安装 Node/npm/JDK/Maven 本身**；`frontend/start.cmd` 会在首次启动或依赖清单变化时自动执行 `npm install` 安装前端依赖，装完再启动。
 
 前置环境（需自行安装并加入 PATH）：
 
@@ -83,14 +83,14 @@ npm run dev                  # http://localhost:5173
 
 1. 先启动 PostgreSQL（默认 `localhost:5432`，连接串见下文「配置项」）。
 2. 双击 `backend/start.cmd`，检查通过后执行 `mvn spring-boot:run`，后端监听 8080。
-3. 首次运行前端前，在 `frontend` 目录先执行一次 `npm install`（脚本不会自动安装依赖）。
+3. 首次双击 `frontend/start.cmd` 会自动执行 `npm install` 安装前端依赖（`node_modules` 缺失、缺少 `vite`，或 `package.json` / `package-lock.json` 与上次安装快照不一致时触发），安装成功后自动继续启动。
 4. 双击 `frontend/start.cmd`，执行 `npm run dev`，前端监听 5173。
 
 脚本行为：
 
 - 首行 `chcp 65001` 切换 UTF-8 输出，`cd /d "%~dp0"` 保证在脚本所在目录执行，双击不依赖当前目录。
 - 缺少 `java` / `mvn` / `node` / `npm`，或版本低于要求时输出中文安装提示，并以退出码 1 结束；出错分支带 `pause`，双击时窗口不会闪退。
-- `node_modules` 不存在（或缺少 `vite`）时只提示先执行 `npm install`，不会自动安装。
+- 前端依赖自动安装：`node_modules` 不存在、`node_modules\vite` 缺失，或 `package.json` / `package-lock.json` 内容与安装快照不一致时，先执行 `npm install`；快照放在 `node_modules\.install-state`（两个清单文件的副本），安装成功后更新。`npm install` 失败会输出错误、`pause` 并以退出码 1 结束，不会继续启动。
 - 端口与数据库配置沿用原有环境变量，脚本内不写死密码。脚本不设置任何变量，需要覆盖默认值时，先在同一个命令行窗口 `set` 后再运行：
 
 ```
@@ -103,7 +103,7 @@ backend\start.cmd
 
 双击启动无法预先 `set`，建议把变量配置到系统环境变量，或按上面方式在命令行窗口内运行脚本。
 
-> 说明：当前开发环境为 Linux，无法实际执行 `.cmd`，仅完成静态检查（UTF-8 无 BOM + CRLF 换行、无安装类命令、无硬编码密码、检查项与退出码齐全），**未在 Windows 实机验证**。
+> 说明：当前开发环境为 Linux，无法实际执行 `.cmd`，仅完成静态检查（UTF-8 无 BOM + CRLF 换行、括号与标签闭合、依赖安装分支与退出码齐全、无硬编码密码），**未在 Windows 实机验证**。
 
 ## 四、容器启动（一键）
 

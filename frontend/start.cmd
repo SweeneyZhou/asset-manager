@@ -1,7 +1,8 @@
 @echo off
 chcp 65001 >nul
 rem 个人资产管理 - 前端启动脚本（Windows CMD）
-rem 仅做环境检查，不安装任何环境与依赖；依赖已存在环境中的 node(18+) 与 npm。
+rem 只检查 node(18+) 与 npm 是否可用，不安装 Node/npm 本身；
+rem 首次启动或依赖清单变化时自动执行 npm install，安装成功后再启动 dev server。
 setlocal EnableExtensions EnableDelayedExpansion
 cd /d "%~dp0"
 
@@ -81,28 +82,77 @@ if not defined NPM_VERSION (
 )
 echo [检查通过] npm 版本 !NPM_VERSION!
 
-rem ---------------- 检查依赖是否已安装 ----------------
+rem ---------------- 检查依赖是否需要安装 ----------------
+rem 触发安装：node_modules 缺失、缺少 vite，或依赖清单与上次安装快照不一致。
+set "STATE_DIR=node_modules\.install-state"
+set "NEED_INSTALL="
+set "INSTALL_REASON="
+
 if not exist "node_modules" (
-    echo.
-    echo [错误] 未找到 node_modules 目录，前端依赖尚未安装。
-    echo.
-    echo 处理方式（本脚本不会自动安装依赖）:
-    echo   1. 在本目录打开命令行窗口，执行: npm install
-    echo   2. 等待依赖安装完成、生成 node_modules 后，再双击 start.cmd
-    echo.
-    goto :fail
+    set "NEED_INSTALL=1"
+    set "INSTALL_REASON=未找到 node_modules 目录"
 )
 if not exist "node_modules\vite" (
-    echo.
-    echo [错误] node_modules 已存在但缺少 vite，依赖可能不完整。
-    echo.
-    echo 处理方式（本脚本不会自动安装依赖）:
-    echo   1. 在本目录执行: npm install
-    echo   2. 安装完成后重新双击 start.cmd
-    echo.
-    goto :fail
+    set "NEED_INSTALL=1"
+    if not defined INSTALL_REASON set "INSTALL_REASON=node_modules 中缺少 vite"
 )
-echo [检查通过] 依赖目录 node_modules 已存在
+if exist "%STATE_DIR%\package.json" (
+    fc /b "package.json" "%STATE_DIR%\package.json" >nul 2>nul
+    if errorlevel 1 (
+        set "NEED_INSTALL=1"
+        if not defined INSTALL_REASON set "INSTALL_REASON=package.json 与上次安装快照不一致"
+    )
+) else (
+    set "NEED_INSTALL=1"
+    if not defined INSTALL_REASON set "INSTALL_REASON=未找到依赖安装快照"
+)
+if exist "package-lock.json" (
+    if exist "%STATE_DIR%\package-lock.json" (
+        fc /b "package-lock.json" "%STATE_DIR%\package-lock.json" >nul 2>nul
+        if errorlevel 1 (
+            set "NEED_INSTALL=1"
+            if not defined INSTALL_REASON set "INSTALL_REASON=package-lock.json 与上次安装快照不一致"
+        )
+    ) else (
+        set "NEED_INSTALL=1"
+        if not defined INSTALL_REASON set "INSTALL_REASON=未找到依赖安装快照"
+    )
+)
+
+if defined NEED_INSTALL (
+    echo.
+    echo [提示] 需要安装前端依赖，原因: !INSTALL_REASON!
+    echo 正在执行: npm install
+    echo.
+    call npm install
+    set "INSTALL_CODE=!ERRORLEVEL!"
+    if not "!INSTALL_CODE!"=="0" (
+        echo.
+        echo [错误] npm install 执行失败，退出码 !INSTALL_CODE!，前端未启动。
+        echo 处理建议:
+        echo   1. 检查网络与 npm 源: npm config get registry
+        echo   2. 在本目录手动执行 npm install，查看完整报错
+        echo   3. 修复后重新双击 start.cmd
+        echo.
+        goto :fail
+    )
+    if not exist "node_modules\vite" (
+        echo.
+        echo [错误] npm install 已执行，但 node_modules 中仍缺少 vite，依赖可能不完整。
+        echo 处理建议: 删除 node_modules 目录后重新双击 start.cmd。
+        echo.
+        goto :fail
+    )
+    if not exist "%STATE_DIR%" mkdir "%STATE_DIR%"
+    copy /y "package.json" "%STATE_DIR%\package.json" >nul
+    if exist "package-lock.json" (
+        copy /y "package-lock.json" "%STATE_DIR%\package-lock.json" >nul
+    ) else (
+        if exist "%STATE_DIR%\package-lock.json" del /q "%STATE_DIR%\package-lock.json"
+    )
+    echo [完成] 依赖安装成功，安装快照已写入 !STATE_DIR!
+)
+if not defined NEED_INSTALL echo [检查通过] 前端依赖已安装，且与依赖清单一致
 
 rem ---------------- 运行 ----------------
 echo.
