@@ -105,7 +105,32 @@ backend\start.cmd
 
 > 说明：当前开发环境为 Linux，无法实际执行 `.cmd`，仅完成静态检查（UTF-8 无 BOM + CRLF 换行、括号与标签闭合、依赖安装分支与退出码齐全、无硬编码密码），**未在 Windows 实机验证**。
 
-## 四、容器启动（一键）
+## 四、Dev Container 开发环境（VS Code / Codespaces）
+
+仓库内置 `.devcontainer/`，新成员无需在本机安装 Java、Node、PostgreSQL，打开即可开发。
+
+- `devcontainer.json`：用 `dockerComposeFile` 起 `dev` 服务，工作目录 `/workspaces/asset-manager`；features 安装 Java 17（含 Maven）与 Node 20；转发 5173 / 8080 / 5432；容器创建后执行 `post-create.sh`。
+- `docker-compose.yml`：`dev` 容器（`mcr.microsoft.com/devcontainers/base:ubuntu`）挂载仓库，注入 `DB_URL=jdbc:postgresql://db:5432/asset_manager`、`DB_USERNAME` / `DB_PASSWORD = asset_manager`、`SERVER_PORT=8080`，等 `db` 健康后启动；`db` 为 `postgres:15`，健康检查用 `pg_isready`，数据落在 `postgres-data` 卷。
+- `post-create.sh`：进入 `frontend` 执行 `npm install`，失败即退出；不安装 Node / Java 本身（由 features 提供）。
+
+使用方式：
+
+1. **VS Code**：安装 Dev Containers 扩展 → 打开仓库 → 命令面板执行 `Dev Containers: Reopen in Container`，首次构建完成后自动安装前端依赖。
+2. **GitHub Codespaces**：仓库页 `Code` → `Codespaces` → `Create codespace on main`。
+
+容器内启动：
+
+```bash
+# 后端：数据库已由 db 服务提供，环境变量已注入
+cd backend && mvn spring-boot:run
+
+# 前端：监听 0.0.0.0 以便端口转发
+cd frontend && npm run dev -- --host 0.0.0.0
+```
+
+> 说明：当前开发环境没有 Docker / Java / PostgreSQL，**未实机启动容器**，仅校验了 `devcontainer.json` 的 JSON 语法、`docker-compose.yml` 的 YAML 语法与 `post-create.sh` 的 shell 语法。
+
+## 五、容器启动（一键）
 
 ```bash
 cd deploy
@@ -123,7 +148,7 @@ docker compose logs -f backend
 docker compose down          # 保留数据卷
 ```
 
-## 五、配置项
+## 六、配置项
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
@@ -137,7 +162,7 @@ docker compose down          # 保留数据卷
 | `VITE_API_BASE_URL` | /api | 前端 API 基础地址（构建期） |
 | `VITE_DEV_PROXY_TARGET` | http://localhost:8080 | 本地开发代理目标 |
 
-## 六、核心规则实现情况
+## 七、核心规则实现情况
 
 **对账公式（3.2）**：区间 `I(i) = (t(i), t(i+1)]`；`Expected = B(i) + In - Out`；`Gap = B(i+1) - Expected`。
 引擎为纯函数 [ReconciliationEngine.java](file:///workspace/backend/src/main/java/com/assetmanager/recon/ReconciliationEngine.java)，任何快照 / 流水变化后在同一事务内重算该账户全部区间，`(account_id, start_snapshot_id, end_snapshot_id)` 幂等 upsert，消失的区间置为 `ARCHIVED`。
@@ -170,7 +195,7 @@ docker compose down          # 保留数据卷
 | 透支推演（4.8） | 逐日推演未来 90 天，标出首次为负的日期与最大缺口；**负债账户不参与透支判定**（负数余额是常态） |
 | 账户归档 | 归档后不可录入，可恢复；有数据的账户不可删除（`40030`），至少保留一条快照（`40032`） |
 
-## 七、接口一览（`/api/v1`）
+## 八、接口一览（`/api/v1`）
 
 | 分组 | 接口 |
 | --- | --- |
@@ -187,7 +212,7 @@ docker compose down          # 保留数据卷
 
 响应统一为 `{ code, message, data, requestId }`；`code = 0` 表示成功，错误码沿用设计书 8.4（如 `40010` 同刻快照、`40011` 无余额锚点、`40020` 归因超额、`40901` 版本冲突）。
 
-## 八、构建与验证
+## 九、构建与验证
 
 ```bash
 cd backend  && mvn test                     # 20 个用例通过（含收入新规则 5 例）
@@ -209,7 +234,7 @@ cd frontend && npm install && npm run build # tsc --noEmit + vite build 通过
 
 **未验证项**：Docker 镜像构建与 `docker compose up`（交付环境无 Docker）。compose 文件已做结构校验，首次部署请关注镜像拉取与健康检查日志。
 
-## 九、与设计书的差异（有意简化）
+## 十、与设计书的差异（有意简化）
 
 1. **单用户，未建 `users` 表**：设计书 7.x 的 `user_id` 由单用户部署隐含，相关唯一索引按全局唯一处理。
 2. **快照覆盖不留历史行**：设计书 7.3 同时要求 `(account_id, snapshot_at)` 唯一和 `is_current/replaced_by_id` 历史，二者冲突；本轮采用唯一约束 + 覆盖写 + `audit_logs` 留痕。
