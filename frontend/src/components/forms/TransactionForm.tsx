@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
+import { DatePicker, Form, Input, InputNumber, Modal, Segmented, Select, message } from 'antd';
+import type { Dayjs } from 'dayjs';
 import { api } from '../../api/client';
 import type { AccountView, CategoryView } from '../../api/types';
-import { nowInput, toServerTime } from '../../utils/format';
-import Modal from '../Modal';
-import { Field } from '../Field';
+import { nowInput, parseDateTime, toAmount, toServerTime } from '../../utils/format';
+import { amountRules } from '../../utils/validation';
 
 interface Props {
   accounts: AccountView[];
@@ -13,17 +14,21 @@ interface Props {
   onSaved: () => void;
 }
 
+interface Values {
+  accountId: string;
+  toAccountId?: string;
+  categoryId?: string;
+  amount: string;
+  occurredAt: Dayjs;
+  remark?: string;
+}
+
 export default function TransactionForm({ accounts, defaultAccountId, defaultMode = 'OUT', onClose, onSaved }: Props) {
   const activeAccounts = accounts.filter((item) => item.status === 'ACTIVE');
   const [mode, setMode] = useState<'OUT' | 'IN' | 'TRANSFER'>(defaultMode);
-  const [accountId, setAccountId] = useState(String(defaultAccountId ?? activeAccounts[0]?.id ?? ''));
-  const [toAccountId, setToAccountId] = useState('');
-  const [amount, setAmount] = useState('');
-  const [categoryId, setCategoryId] = useState('');
-  const [occurredAt, setOccurredAt] = useState(nowInput());
-  const [remark, setRemark] = useState('');
+  const [form] = Form.useForm<Values>();
+  const currentAccountId = Form.useWatch('accountId', form);
   const [categories, setCategories] = useState<CategoryView[]>([]);
-  const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -31,123 +36,117 @@ export default function TransactionForm({ accounts, defaultAccountId, defaultMod
   }, []);
 
   useEffect(() => {
-    setCategoryId('');
-  }, [mode]);
+    form.setFieldValue('categoryId', undefined);
+  }, [form, mode]);
 
   const submit = async () => {
+    let values: Values;
+    try {
+      values = await form.validateFields();
+    } catch {
+      return;
+    }
     setSaving(true);
-    setError('');
     try {
       if (mode === 'TRANSFER') {
         await api.transfer({
-          fromAccountId: Number(accountId),
-          toAccountId: Number(toAccountId),
-          amount,
-          occurredAt: toServerTime(occurredAt),
-          remark: remark || undefined,
+          fromAccountId: Number(values.accountId),
+          toAccountId: Number(values.toAccountId),
+          amount: toAmount(values.amount),
+          occurredAt: toServerTime(values.occurredAt.format('YYYY-MM-DDTHH:mm')),
+          remark: values.remark || undefined,
         });
       } else {
         await api.createTransaction({
-          accountId: Number(accountId),
-          occurredAt: toServerTime(occurredAt),
+          accountId: Number(values.accountId),
+          occurredAt: toServerTime(values.occurredAt.format('YYYY-MM-DDTHH:mm')),
           direction: mode,
-          amount,
-          categoryId: Number(categoryId),
-          remark: remark || undefined,
+          amount: toAmount(values.amount),
+          categoryId: Number(values.categoryId),
+          remark: values.remark || undefined,
         });
       }
+      message.success(mode === 'TRANSFER' ? '转账已记录' : '流水已记录');
       onSaved();
       onClose();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : '保存失败');
+      message.error(reason instanceof Error ? reason.message : '保存失败');
     } finally {
       setSaving(false);
     }
   };
 
   const options = categories.filter((item) => item.direction === mode);
+  const accountOptions = activeAccounts.map((item) => ({ value: String(item.id), label: item.name }));
 
   return (
     <Modal
       title="记一笔"
-      subtitle="流水只影响区间差额，不会覆盖余额；余额请用「更新余额」录入。"
-      onClose={onClose}
-      footer={
-        <>
-          <button className="button" type="button" onClick={onClose}>
-            取消
-          </button>
-          <button className="button button--primary" type="button" onClick={submit} disabled={saving}>
-            {saving ? '保存中…' : '保存'}
-          </button>
-        </>
-      }
+      open
+      onCancel={onClose}
+      onOk={submit}
+      okText="保存"
+      cancelText="取消"
+      confirmLoading={saving}
+      width={560}
     >
-      <div className="tabs">
-        {[
-          { key: 'OUT', label: '支出' },
-          { key: 'IN', label: '收入' },
-          { key: 'TRANSFER', label: '账户转账' },
-        ].map((tab) => (
-          <button
-            key={tab.key}
-            type="button"
-            className={mode === tab.key ? 'tabs__item tabs__item--active' : 'tabs__item'}
-            onClick={() => setMode(tab.key as 'OUT' | 'IN' | 'TRANSFER')}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
-
-      <div className="form-grid">
-        <Field label={mode === 'TRANSFER' ? '转出账户' : '账户'}>
-          <select value={accountId} onChange={(event) => setAccountId(event.target.value)}>
-            {activeAccounts.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
-            ))}
-          </select>
-        </Field>
+      <p className="modal-hint">流水只影响区间差额，不会覆盖余额；余额请用「更新余额」录入。</p>
+      <Segmented
+        block
+        className="form-segmented"
+        value={mode}
+        onChange={(value) => setMode(value as 'OUT' | 'IN' | 'TRANSFER')}
+        options={[
+          { value: 'OUT', label: '支出' },
+          { value: 'IN', label: '收入' },
+          { value: 'TRANSFER', label: '账户转账' },
+        ]}
+      />
+      <Form
+        form={form}
+        layout="vertical"
+        initialValues={{
+          accountId: String(defaultAccountId ?? activeAccounts[0]?.id ?? ''),
+          occurredAt: parseDateTime(nowInput()),
+        }}
+      >
+        <Form.Item label={mode === 'TRANSFER' ? '转出账户' : '账户'} name="accountId" rules={[{ required: true, message: '请选择账户' }]}>
+          <Select options={accountOptions} placeholder="选择账户" />
+        </Form.Item>
 
         {mode === 'TRANSFER' ? (
-          <Field label="转入账户">
-            <select value={toAccountId} onChange={(event) => setToAccountId(event.target.value)}>
-              <option value="">选择账户</option>
-              {activeAccounts
-                .filter((item) => String(item.id) !== accountId)
-                .map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                  </option>
-                ))}
-            </select>
-          </Field>
+          <Form.Item label="转入账户" name="toAccountId" rules={[{ required: true, message: '请选择转入账户' }]}>
+            <Select
+              placeholder="选择账户"
+              options={accountOptions.filter((item) => item.value !== currentAccountId)}
+            />
+          </Form.Item>
         ) : (
-          <Field label="分类">
-            <select value={categoryId} onChange={(event) => setCategoryId(event.target.value)}>
-              <option value="">选择分类</option>
-              {options.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
-          </Field>
+          <Form.Item label="分类" name="categoryId" rules={[{ required: true, message: '请选择分类' }]}>
+            <Select
+              placeholder="选择分类"
+              showSearch
+              optionFilterProp="label"
+              options={options.map((item) => ({ value: String(item.id), label: item.name }))}
+            />
+          </Form.Item>
         )}
 
-        <Field label="金额（元）">
-          <input value={amount} onChange={(event) => setAmount(event.target.value)} inputMode="decimal" placeholder="0.00" />
-        </Field>
-        <Field label="时刻" hint="不能晚于当前时刻，也不能早于账户首个余额快照">
-          <input type="datetime-local" value={occurredAt} onChange={(event) => setOccurredAt(event.target.value)} />
-        </Field>
-        <Field label="备注（选填）" className="form-grid__full">
-          <input value={remark} onChange={(event) => setRemark(event.target.value)} maxLength={100} />
-        </Field>
-        {error ? <p className="form-error form-grid__full">{error}</p> : null}
-      </div>
+        <Form.Item label="金额（元）" name="amount" rules={amountRules()}>
+          <InputNumber<string> stringMode style={{ width: '100%' }} placeholder="0.00" />
+        </Form.Item>
+        <Form.Item
+          label="时刻"
+          name="occurredAt"
+          rules={[{ required: true, message: '请选择时刻' }]}
+          extra="不能晚于当前时刻，也不能早于账户首个余额快照"
+        >
+          <DatePicker showTime={{ format: 'HH:mm' }} format="YYYY-MM-DD HH:mm" style={{ width: '100%' }} />
+        </Form.Item>
+        <Form.Item label="备注（选填）" name="remark">
+          <Input maxLength={100} />
+        </Form.Item>
+      </Form>
     </Modal>
   );
 }

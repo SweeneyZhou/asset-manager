@@ -1,13 +1,42 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import {
+  Alert,
+  Button,
+  Card,
+  Col,
+  DatePicker,
+  Empty,
+  Form,
+  InputNumber,
+  Modal,
+  Popconfirm,
+  Row,
+  Space,
+  Spin,
+  Statistic,
+  Table,
+  Tag,
+  Typography,
+  message,
+} from 'antd';
+import type { ColumnsType } from 'antd/es/table';
+import type { Dayjs } from 'dayjs';
 import { api } from '../api/client';
 import { useApp } from '../AppContext';
 import { PageHeader } from '../components/PageShell';
-import { Badge, EmptyState, Field } from '../components/Field';
-import Modal from '../components/Modal';
 import { useAsync } from '../hooks/useAsync';
-import { COVERAGE_LABEL, datePart, money, shortDate, today } from '../utils/format';
+import { COVERAGE_LABEL, coverageColor, datePart, money, parseDay, shortDate, today } from '../utils/format';
 import type { InstallmentPeriodView } from '../api/types';
+
+const GUTTER: [number, number] = [16, 16];
+
+const STATUS_TAG: Record<string, { color: string; label: string }> = {
+  PAID: { color: 'green', label: '已扣' },
+  SKIPPED: { color: 'default', label: '已跳过' },
+  CANCELLED: { color: 'default', label: '已取消' },
+  PENDING: { color: 'blue', label: '待扣' },
+};
 
 export default function InstallmentDetail() {
   const { id } = useParams();
@@ -23,11 +52,9 @@ export default function InstallmentDetail() {
   };
 
   const skip = async (period: InstallmentPeriodView) => {
-    if (!window.confirm(`跳过第 ${period.seq} 期？该期将标记为已跳过，不再参与推演。`)) {
-      return;
-    }
     try {
       await api.skipPeriod(period.id);
+      message.success(`第 ${period.seq} 期已跳过`);
       reload();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : '操作失败');
@@ -36,8 +63,71 @@ export default function InstallmentDetail() {
 
   const plan = detail.data?.plan;
   if (!plan) {
-    return <p className="muted">{detail.error ?? '加载中…'}</p>;
+    return detail.error ? <Alert type="error" showIcon message={detail.error} /> : <div className="page-loading"><Spin /></div>;
   }
+
+  const columns: ColumnsType<InstallmentPeriodView> = [
+    { title: '期次', dataIndex: 'seq', key: 'seq' },
+    {
+      title: '应扣日',
+      dataIndex: 'dueDate',
+      key: 'dueDate',
+      render: (value: string, period) => (
+        <Space size={4}>
+          {datePart(value)}
+          {period.overdue ? <Tag color="orange">已到期</Tag> : null}
+        </Space>
+      ),
+    },
+    {
+      title: '金额',
+      dataIndex: 'amount',
+      key: 'amount',
+      align: 'right',
+      render: (value: string) => `¥${money(value)}`,
+    },
+    {
+      title: '状态',
+      dataIndex: 'status',
+      key: 'status',
+      render: (value: string) => {
+        const tag = STATUS_TAG[value] ?? { color: 'default', label: value };
+        return <Tag color={tag.color}>{tag.label}</Tag>;
+      },
+    },
+    {
+      title: '余额充足性',
+      dataIndex: 'coverage',
+      key: 'coverage',
+      render: (value: string | null) =>
+        value ? <Tag color={coverageColor(value)}>{COVERAGE_LABEL[value]}</Tag> : <Typography.Text type="secondary">—</Typography.Text>,
+    },
+    { title: '实际还款', dataIndex: 'paidOn', key: 'paidOn', render: (value: string | null) => value ?? '—' },
+    {
+      title: '操作',
+      key: 'action',
+      align: 'right',
+      render: (_value, period) =>
+        period.status === 'PENDING' ? (
+          <Space size={4}>
+            <Button type="link" size="small" onClick={() => setPaying(period)}>
+              确认扣款
+            </Button>
+            <Popconfirm
+              title="跳过该期"
+              description={`跳过第 ${period.seq} 期？该期将标记为已跳过，不再参与推演。`}
+              okText="跳过"
+              cancelText="取消"
+              onConfirm={() => skip(period)}
+            >
+              <Button type="link" size="small">
+                跳过
+              </Button>
+            </Popconfirm>
+          </Space>
+        ) : null,
+    },
+  ];
 
   return (
     <>
@@ -46,123 +136,70 @@ export default function InstallmentDetail() {
         description={`${plan.accountName} · 每月 ${plan.dueDay} 号扣款 · 共 ${plan.periods} 期`}
       />
 
-      <div className="stat-grid">
-        <div className="stat stat--hero">
-          <span>每期金额</span>
-          <strong>¥{money(plan.periodAmount)}</strong>
-          <small>总额 ¥{money(plan.totalAmount)} + 手续费 ¥{money(plan.feeAmount)}</small>
-        </div>
-        <div className="stat">
-          <span>已扣</span>
-          <strong>
-            {plan.paidCount}/{plan.periods}
-          </strong>
-          <small>¥{money(plan.paidAmount)}</small>
-        </div>
-        <div className="stat">
-          <span>剩余待扣</span>
-          <strong>¥{money(plan.remainingAmount)}</strong>
-          <small>
-            手续费{plan.feeMode === 'SHARE' ? '均摊到每期' : '一次性计入首期'}
-          </small>
-        </div>
-        <div className="stat">
-          <span>下期</span>
-          <strong>{plan.nextDueDate ? shortDate(plan.nextDueDate) : '—'}</strong>
-          <small>
-            {plan.nextAmount ? `¥${money(plan.nextAmount)}` : '无待扣'}
-            {plan.coverage ? ` · 余额${COVERAGE_LABEL[plan.coverage]}` : ''}
-          </small>
-        </div>
-      </div>
+      <Row gutter={GUTTER} style={{ marginBottom: 16 }}>
+        <Col xs={24} sm={12} xl={6}>
+          <Card className="stat-card stat-card--hero">
+            <Statistic title="每期金额" value={Number(plan.periodAmount)} precision={2} prefix="¥" />
+            <Typography.Text type="secondary">
+              总额 ¥{money(plan.totalAmount)} + 手续费 ¥{money(plan.feeAmount)}
+            </Typography.Text>
+          </Card>
+        </Col>
+        <Col xs={24} sm={12} xl={6}>
+          <Card className="stat-card">
+            <Statistic title="已扣" value={`${plan.paidCount}/${plan.periods}`} />
+            <Typography.Text type="secondary">¥{money(plan.paidAmount)}</Typography.Text>
+          </Card>
+        </Col>
+        <Col xs={24} sm={12} xl={6}>
+          <Card className="stat-card">
+            <Statistic title="剩余待扣" value={Number(plan.remainingAmount)} precision={2} prefix="¥" />
+            <Typography.Text type="secondary">
+              手续费{plan.feeMode === 'SHARE' ? '均摊到每期' : '一次性计入首期'}
+            </Typography.Text>
+          </Card>
+        </Col>
+        <Col xs={24} sm={12} xl={6}>
+          <Card className="stat-card">
+            <Statistic title="下期" value={plan.nextDueDate ? shortDate(plan.nextDueDate) : '—'} />
+            <Typography.Text type="secondary">
+              {plan.nextAmount ? `¥${money(plan.nextAmount)}` : '无待扣'}
+              {plan.coverage ? ` · 余额${COVERAGE_LABEL[plan.coverage]}` : ''}
+            </Typography.Text>
+          </Card>
+        </Col>
+      </Row>
 
       {detail.data?.projection?.overdraftRisk ? (
-        <div className="alert alert--danger">
-          按该账户余额与未来收支推演，{detail.data.projection.riskDate} 可能透支，最大缺口 ¥
-          {money(detail.data.projection.maxShortfall)}。
-        </div>
-      ) : null}
-
-      {error ? <p className="form-error">{error}</p> : null}
-
-      <section className="panel">
-        <div className="panel__head">
-          <h2>期次</h2>
-          <Link className="link" to="/installments">
-            返回分期列表
-          </Link>
-        </div>
-        <table className="table">
-          <thead>
-            <tr>
-              <th>期次</th>
-              <th>应扣日</th>
-              <th className="align-right">金额</th>
-              <th>状态</th>
-              <th>余额充足性</th>
-              <th>实际还款</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {detail.data?.periods.map((period) => (
-              <tr key={period.id}>
-                <td>{period.seq}</td>
-                <td>
-                  {datePart(period.dueDate)}
-                  {period.overdue ? <Badge tone="warn">已到期</Badge> : null}
-                </td>
-                <td className="align-right amount">¥{money(period.amount)}</td>
-                <td>
-                  {period.status === 'PAID' ? (
-                    <Badge tone="ok">已扣</Badge>
-                  ) : period.status === 'SKIPPED' ? (
-                    <Badge tone="neutral">已跳过</Badge>
-                  ) : period.status === 'CANCELLED' ? (
-                    <Badge tone="neutral">已取消</Badge>
-                  ) : (
-                    <Badge tone="info">待扣</Badge>
-                  )}
-                </td>
-                <td>
-                  {period.coverage ? (
-                    <Badge tone={period.coverage === 'SHORT' ? 'danger' : period.coverage === 'TIGHT' ? 'warn' : 'ok'}>
-                      {COVERAGE_LABEL[period.coverage]}
-                    </Badge>
-                  ) : (
-                    <span className="muted">—</span>
-                  )}
-                </td>
-                <td>{period.paidOn ?? '—'}</td>
-                <td className="align-right">
-                  {period.status === 'PENDING' ? (
-                    <>
-                      <button className="link-button" type="button" onClick={() => setPaying(period)}>
-                        确认扣款
-                      </button>
-                      <button className="link-button" type="button" onClick={() => skip(period)}>
-                        跳过
-                      </button>
-                    </>
-                  ) : null}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {detail.data?.periods.length === 0 ? <EmptyState title="没有期次" /> : null}
-      </section>
-
-      {paying ? (
-        <PayForm
-          period={paying}
-          planName={plan.name}
-          onClose={() => setPaying(null)}
-          onSaved={reload}
+        <Alert
+          type="error"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message={`按该账户余额与未来收支推演，${detail.data.projection.riskDate} 可能透支，最大缺口 ¥${money(detail.data.projection.maxShortfall)}。`}
         />
       ) : null}
+
+      {error ? <Alert type="error" showIcon closable style={{ marginBottom: 16 }} message={error} onClose={() => setError('')} /> : null}
+
+      <Card title="期次" extra={<Link to="/installments">返回分期列表</Link>}>
+        <Table
+          rowKey="id"
+          size="middle"
+          pagination={false}
+          columns={columns}
+          dataSource={detail.data?.periods ?? []}
+          scroll={{ x: 860 }}
+          locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有期次" /> }}
+        />
+      </Card>
+
+      {paying ? <PayForm period={paying} planName={plan.name} onClose={() => setPaying(null)} onSaved={reload} /> : null}
     </>
   );
+}
+
+interface PayValues {
+  paidOn: Dayjs;
 }
 
 function PayForm({
@@ -176,19 +213,24 @@ function PayForm({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const [paidOn, setPaidOn] = useState(period.dueDate > today() ? today() : period.dueDate);
-  const [error, setError] = useState('');
+  const [form] = Form.useForm<PayValues>();
   const [saving, setSaving] = useState(false);
 
   const submit = async () => {
-    setSaving(true);
-    setError('');
+    let values: PayValues;
     try {
-      await api.payPeriod(period.id, paidOn);
+      values = await form.validateFields();
+    } catch {
+      return;
+    }
+    setSaving(true);
+    try {
+      await api.payPeriod(period.id, values.paidOn.format('YYYY-MM-DD'));
+      message.success('已确认扣款');
       onSaved();
       onClose();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : '保存失败');
+      message.error(reason instanceof Error ? reason.message : '保存失败');
     } finally {
       setSaving(false);
     }
@@ -197,28 +239,31 @@ function PayForm({
   return (
     <Modal
       title={`确认扣款 · ${planName} 第 ${period.seq} 期`}
-      subtitle="确认后会生成一条出项流水（分类：还款与手续费），并重算所在区间。"
-      onClose={onClose}
-      footer={
-        <>
-          <button className="button" type="button" onClick={onClose}>
-            取消
-          </button>
-          <button className="button button--primary" type="button" onClick={submit} disabled={saving}>
-            {saving ? '保存中…' : '确认扣款'}
-          </button>
-        </>
-      }
+      open
+      onCancel={onClose}
+      onOk={submit}
+      okText="确认扣款"
+      cancelText="取消"
+      confirmLoading={saving}
+      width={520}
     >
-      <div className="form-grid">
-        <Field label="实际还款日" hint="按实际入账日期记录，用于对账">
-          <input type="date" value={paidOn} max={today()} onChange={(event) => setPaidOn(event.target.value)} />
-        </Field>
-        <Field label="金额">
-          <input value={`¥${money(period.amount)}`} readOnly />
-        </Field>
-        {error ? <p className="form-error form-grid__full">{error}</p> : null}
-      </div>
+      <p className="modal-hint">确认后会生成一条出项流水（分类：还款与手续费），并重算所在区间。</p>
+      <Form
+        form={form}
+        layout="vertical"
+        initialValues={{ paidOn: parseDay(period.dueDate > today() ? today() : period.dueDate) }}
+      >
+        <Form.Item label="实际还款日" name="paidOn" rules={[{ required: true, message: '请选择还款日' }]} extra="按实际入账日期记录，用于对账">
+          <DatePicker
+            format="YYYY-MM-DD"
+            style={{ width: '100%' }}
+            disabledDate={(current) => current && current.isAfter(parseDay(today()), 'day')}
+          />
+        </Form.Item>
+        <Form.Item label="金额">
+          <InputNumber<string> stringMode value={`${money(period.amount)}`} disabled style={{ width: '100%' }} prefix="¥" />
+        </Form.Item>
+      </Form>
     </Modal>
   );
 }

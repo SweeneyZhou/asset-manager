@@ -1,13 +1,17 @@
 import { Link } from 'react-router-dom';
-import { PageHeader } from '../components/PageShell';
+import { Button, Result } from 'antd';
 
 export default function NotFound() {
   return (
-    <>
-      <PageHeader title="页面不存在" description="请从左侧导航进入已有页面。" />
-      <Link className="link" to="/">
-        返回总览
-      </Link>
-    </>
+    <Result
+      status="404"
+      title="页面不存在"
+      subTitle="请从左侧导航进入已有页面。"
+      extra={
+        <Link to="/">
+          <Button type="primary">返回总览</Button>
+        </Link>
+      }
+    />
   );
 }

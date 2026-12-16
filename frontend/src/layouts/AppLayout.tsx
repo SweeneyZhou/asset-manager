@@ -1,58 +1,100 @@
-import { NavLink, Outlet } from 'react-router-dom';
+import { Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Button, Layout, Menu, Tag, Typography } from 'antd';
+import type { MenuProps } from 'antd';
+import {
+  CreditCardOutlined,
+  DashboardOutlined,
+  FieldTimeOutlined,
+  LogoutOutlined,
+  UserOutlined,
+  WalletOutlined,
+} from '@ant-design/icons';
+import type { ReactNode } from 'react';
 import { appConfig } from '../config/env';
 import { navItems } from '../navigation';
 import { useApp } from '../AppContext';
 import { money } from '../utils/format';
 
+const { Sider, Content } = Layout;
+
+const ICONS: Record<string, ReactNode> = {
+  '/': <DashboardOutlined />,
+  '/timeline': <FieldTimeOutlined />,
+  '/accounts': <WalletOutlined />,
+  '/installments': <CreditCardOutlined />,
+  '/profile': <UserOutlined />,
+};
+
 export default function AppLayout() {
   const { pendingGap, logout } = useApp();
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  const selected = navItems.find((item) => item.path !== '/' && location.pathname.startsWith(item.path))?.path ?? '/';
+
+  const items: MenuProps['items'] = navItems.map((item) => ({
+    key: item.path,
+    icon: ICONS[item.path],
+    label:
+      item.path === '/timeline' && pendingGap.count > 0 ? (
+        <span className="nav-label">
+          {item.label}
+          <Tag color="red" className="nav-tag">
+            {pendingGap.count}
+          </Tag>
+        </span>
+      ) : (
+        item.label
+      ),
+  }));
 
   return (
-    <div className="app-shell">
-      <aside className="sidebar">
-        <div className="sidebar__brand">
-          <span className="sidebar__logo">PA</span>
+    <Layout className="app-shell">
+      <Sider width={224} className="app-sider" breakpoint="lg" collapsedWidth={0}>
+        <div className="app-brand">
+          <span className="app-brand__logo">PA</span>
           <div>
-            <p className="sidebar__title">{appConfig.appName}</p>
-            <p className="sidebar__subtitle">V1.1</p>
+            <Typography.Text strong className="app-brand__title">
+              {appConfig.appName}
+            </Typography.Text>
+            <Typography.Text className="app-brand__subtitle">V1.1</Typography.Text>
           </div>
         </div>
 
-        <nav className="sidebar__nav" aria-label="主导航">
-          {navItems.map((item) => (
-            <NavLink
-              key={item.path}
-              to={item.path}
-              end={item.path === '/'}
-              className={({ isActive }) => (isActive ? 'nav-item nav-item--active' : 'nav-item')}
-            >
-              <span>{item.label}</span>
-              {item.path === '/timeline' && pendingGap.count > 0 ? (
-                <span className="nav-item__badge">{pendingGap.count}</span>
-              ) : null}
-            </NavLink>
-          ))}
-        </nav>
+        <Menu
+          theme="dark"
+          mode="inline"
+          selectedKeys={[selected]}
+          items={items}
+          onClick={({ key }) => navigate(key)}
+          className="app-menu"
+        />
 
         {pendingGap.count > 0 ? (
-          <div className="sidebar__notice">
-            <p>待归因差额</p>
-            <strong>¥{money(pendingGap.totalAmount)}</strong>
+          <div className="app-notice">
+            <Typography.Text className="app-notice__label">待归因差额</Typography.Text>
+            <Typography.Text strong className="app-notice__value">
+              ¥{money(pendingGap.totalAmount)}
+            </Typography.Text>
           </div>
         ) : null}
 
-        <div className="sidebar__footer">
-          <p>API 地址</p>
-          <code>{appConfig.apiBaseUrl}</code>
-          <button type="button" className="link-button" onClick={logout}>
+        <div className="app-sider__footer">
+          <Typography.Text className="app-sider__label">API 地址</Typography.Text>
+          <Typography.Text code className="app-sider__code">
+            {appConfig.apiBaseUrl}
+          </Typography.Text>
+          <Button type="text" icon={<LogoutOutlined />} onClick={logout} className="app-sider__logout">
             退出登录
-          </button>
+          </Button>
         </div>
-      </aside>
+      </Sider>
 
-      <main className="content">
-        <Outlet />
-      </main>
-    </div>
+      <Layout>
+        <Content className="app-content">
+          <Outlet />
+        </Content>
+      </Layout>
+    </Layout>
   );
 }

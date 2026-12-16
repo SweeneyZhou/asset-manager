@@ -1,3 +1,5 @@
+import { Typography } from 'antd';
+
 interface PageHeaderProps {
   title: string;
   description?: string;
@@ -6,8 +8,14 @@ interface PageHeaderProps {
 export function PageHeader({ title, description }: PageHeaderProps) {
   return (
     <header className="page-header">
-      <h1>{title}</h1>
-      {description ? <p>{description}</p> : null}
+      <Typography.Title level={3} className="page-header__title">
+        {title}
+      </Typography.Title>
+      {description ? (
+        <Typography.Paragraph type="secondary" className="page-header__desc">
+          {description}
+        </Typography.Paragraph>
+      ) : null}
     </header>
   );
 }

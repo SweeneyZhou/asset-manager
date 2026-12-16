@@ -13,7 +13,7 @@
 | --- | --- |
 | 后端 | Spring Boot 3.3.5 / Java 17 / Maven，Spring Data JPA + Flyway |
 | 数据库 | PostgreSQL 15 |
-| 前端 | React 18 + TypeScript 5 + Vite 5 + React Router 6（无 UI 框架，纯 CSS） |
+| 前端 | React 18 + TypeScript 5 + Vite 5 + React Router 6 + Ant Design 5（日期统一用 dayjs） |
 | 部署 | Docker Compose：Nginx + Spring Boot + PostgreSQL |
 
 ```

@@ -1,10 +1,34 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import {
+  Alert,
+  Button,
+  Card,
+  Col,
+  DatePicker,
+  Descriptions,
+  Empty,
+  Form,
+  Input,
+  InputNumber,
+  Modal,
+  Popconfirm,
+  Row,
+  Select,
+  Space,
+  Spin,
+  Statistic,
+  Table,
+  Tabs,
+  Tag,
+  Typography,
+  message,
+} from 'antd';
+import type { ColumnsType } from 'antd/es/table';
+import type { Dayjs } from 'dayjs';
 import { api } from '../api/client';
 import { useApp } from '../AppContext';
 import { PageHeader } from '../components/PageShell';
-import { Badge, EmptyState } from '../components/Field';
-import Modal from '../components/Modal';
 import UpdateBalanceForm from '../components/forms/UpdateBalanceForm';
 import TransactionForm from '../components/forms/TransactionForm';
 import AttributionForm from '../components/forms/AttributionForm';
@@ -14,13 +38,20 @@ import {
   GAP_LABEL,
   INTERVAL_STATUS_LABEL,
   dateTime,
+  intervalColor,
   money,
+  parseDateTime,
   shortDate,
   signedMoney,
+  toAmount,
+  toServerTime,
 } from '../utils/format';
-import type { IntervalView, SnapshotView } from '../api/types';
+import { amountRules } from '../utils/validation';
+import type { IntervalView, SnapshotView, TransactionView } from '../api/types';
 
 type Tab = 'recon' | 'snapshots' | 'transactions';
+
+const GUTTER: [number, number] = [16, 16];
 
 export default function AccountDetail() {
   const { id } = useParams();
@@ -66,12 +97,10 @@ export default function AccountDetail() {
   };
 
   const deleteSnapshot = async (snapshot: SnapshotView) => {
-    if (!window.confirm('删除这条余额快照后，相邻两个区间会合并重算，确认删除？')) {
-      return;
-    }
     setActionError('');
     try {
       await api.deleteSnapshot(snapshot.id);
+      message.success('快照已删除，相邻区间已重算');
       reloadAll();
     } catch (reason) {
       setActionError(reason instanceof Error ? reason.message : '删除失败');
@@ -79,9 +108,6 @@ export default function AccountDetail() {
   };
 
   const deleteTransaction = async (txId: number, transferGroupId: number | null) => {
-    if (!window.confirm(transferGroupId ? '删除整组转账？两条流水会一起删除。' : '删除这条流水？区间会自动重算。')) {
-      return;
-    }
     setActionError('');
     try {
       if (transferGroupId) {
@@ -89,6 +115,7 @@ export default function AccountDetail() {
       } else {
         await api.deleteTransaction(txId);
       }
+      message.success('流水已删除，区间已重算');
       reloadAll();
     } catch (reason) {
       setActionError(reason instanceof Error ? reason.message : '删除失败');
@@ -96,13 +123,126 @@ export default function AccountDetail() {
   };
 
   if (detail.error) {
-    return <p className="form-error">{detail.error}</p>;
+    return <Alert type="error" showIcon message={detail.error} />;
   }
   if (!account) {
-    return <p className="muted">加载中…</p>;
+    return (
+      <div className="page-loading">
+        <Spin />
+      </div>
+    );
   }
 
   const liability = account.nature === 'LIABILITY';
+
+  const snapshotColumns: ColumnsType<SnapshotView> = [
+    {
+      title: '时刻',
+      dataIndex: 'snapshotAt',
+      key: 'snapshotAt',
+      render: (value: string, item) => (
+        <Space size={4}>
+          {dateTime(value)}
+          {item.initial ? <Tag color="blue">期初</Tag> : null}
+        </Space>
+      ),
+    },
+    {
+      title: '余额',
+      dataIndex: 'balance',
+      key: 'balance',
+      align: 'right',
+      render: (value: string) => (
+        <Typography.Text type={value.startsWith('-') ? 'danger' : undefined}>¥{money(Math.abs(Number(value)))}</Typography.Text>
+      ),
+    },
+    {
+      title: '来源',
+      dataIndex: 'source',
+      key: 'source',
+      render: (value: string) => (value === 'INITIAL' ? '初始' : '手动'),
+    },
+    {
+      title: '备注',
+      dataIndex: 'remark',
+      key: 'remark',
+      render: (value: string | null) => <Typography.Text type="secondary">{value ?? '—'}</Typography.Text>,
+    },
+    {
+      title: '操作',
+      key: 'action',
+      align: 'right',
+      render: (_value, item) => (
+        <Space size={4}>
+          <Button type="link" size="small" onClick={() => setEditingSnapshot(item)}>
+            修改
+          </Button>
+          <Popconfirm
+            title="删除余额快照"
+            description="删除后相邻两个区间会合并重算，确认删除？"
+            okText="删除"
+            okButtonProps={{ danger: true }}
+            cancelText="取消"
+            onConfirm={() => deleteSnapshot(item)}
+          >
+            <Button type="link" size="small" danger>
+              删除
+            </Button>
+          </Popconfirm>
+        </Space>
+      ),
+    },
+  ];
+
+  const transactionColumns: ColumnsType<TransactionView> = [
+    { title: '时刻', dataIndex: 'occurredAt', key: 'occurredAt', render: (value: string) => dateTime(value) },
+    { title: '方向', dataIndex: 'direction', key: 'direction', render: (value: string) => (value === 'IN' ? '进项' : '出项') },
+    {
+      title: '分类',
+      key: 'category',
+      render: (_value, tx) => (
+        <Space size={4} wrap>
+          <span>{tx.categoryName ?? (tx.transferGroupId ? '转账' : '—')}</span>
+          {tx.transferPeer ? <Typography.Text type="secondary">· 对手 {tx.transferPeer}</Typography.Text> : null}
+          {tx.installmentLabel ? <Tag color="blue">{tx.installmentLabel}</Tag> : null}
+        </Space>
+      ),
+    },
+    {
+      title: '金额',
+      dataIndex: 'amount',
+      key: 'amount',
+      align: 'right',
+      render: (value: string, tx) => (
+        <Typography.Text type={tx.direction === 'IN' ? 'success' : undefined}>{signedMoney(value, tx.direction)}</Typography.Text>
+      ),
+    },
+    {
+      title: '备注',
+      dataIndex: 'remark',
+      key: 'remark',
+      render: (value: string | null) => <Typography.Text type="secondary">{value ?? '—'}</Typography.Text>,
+    },
+    {
+      title: '操作',
+      key: 'action',
+      align: 'right',
+      render: (_value, tx) => (
+        <Popconfirm
+          title={tx.transferGroupId ? '删除整组转账' : '删除流水'}
+          description={tx.transferGroupId ? '两条流水会一起删除，区间会自动重算。' : '删除后区间会自动重算，确认删除？'}
+          okText="删除"
+          okButtonProps={{ danger: true }}
+          cancelText="取消"
+          onConfirm={() => deleteTransaction(tx.id, tx.transferGroupId)}
+        >
+          <Button type="link" size="small" danger>
+            删除
+          </Button>
+        </Popconfirm>
+      ),
+    },
+  ];
 
   return (
     <>
@@ -111,234 +251,212 @@ export default function AccountDetail() {
         description={`${account.typeLabel}${account.institution ? ` · ${account.institution}` : ''} · 起用 ${account.startDate}`}
       />
 
-      <div className="stat-grid">
-        <div className="stat stat--hero">
-          <span>{liability ? '当前欠款' : '当前余额'}</span>
-          <strong className={liability ? 'text-warn' : ''}>¥{money(Math.abs(Number(account.balance)))}</strong>
-          <small>{account.lastSnapshotAt ? `快照于 ${dateTime(account.lastSnapshotAt)}` : '暂无快照'}</small>
-        </div>
-        <div className="stat">
-          <span>本月进项</span>
-          <strong className="text-in">+{money(detail.data?.monthIn)}</strong>
-        </div>
-        <div className="stat">
-          <span>本月出项</span>
-          <strong>−{money(detail.data?.monthOut)}</strong>
-        </div>
-        <div className="stat">
-          <span>未来 90 天最低</span>
-          <strong className={projection.data?.overdraftRisk ? 'text-warn' : ''}>
-            ¥{money(projection.data?.minBalance)}
-          </strong>
-          <small>{projection.data?.overdraftRisk ? `存在透支风险（${COVERAGE_LABEL.SHORT}）` : '无透支风险'}</small>
-        </div>
-      </div>
+      <Row gutter={GUTTER} style={{ marginBottom: 16 }}>
+        <Col xs={24} sm={12} xl={6}>
+          <Card className="stat-card stat-card--hero">
+            <Statistic
+              title={liability ? '当前欠款' : '当前余额'}
+              value={Math.abs(Number(account.balance))}
+              precision={2}
+              prefix="¥"
+              valueStyle={liability ? { color: '#d4380d' } : undefined}
+            />
+            <Typography.Text type="secondary">
+              {account.lastSnapshotAt ? `快照于 ${dateTime(account.lastSnapshotAt)}` : '暂无快照'}
+            </Typography.Text>
+          </Card>
+        </Col>
+        <Col xs={24} sm={12} xl={6}>
+          <Card className="stat-card">
+            <Statistic title="本月进项" value={Number(detail.data?.monthIn ?? 0)} precision={2} prefix="+" valueStyle={{ color: '#389e0d' }} />
+          </Card>
+        </Col>
+        <Col xs={24} sm={12} xl={6}>
+          <Card className="stat-card">
+            <Statistic title="本月出项" value={Number(detail.data?.monthOut ?? 0)} precision={2} prefix="−" />
+          </Card>
+        </Col>
+        <Col xs={24} sm={12} xl={6}>
+          <Card className="stat-card">
+            <Statistic
+              title="未来 90 天最低"
+              value={Number(projection.data?.minBalance ?? 0)}
+              precision={2}
+              prefix="¥"
+              valueStyle={projection.data?.overdraftRisk ? { color: '#d4380d' } : undefined}
+            />
+            <Typography.Text type="secondary">
+              {projection.data?.overdraftRisk ? `存在透支风险（${COVERAGE_LABEL.SHORT}）` : '无透支风险'}
+            </Typography.Text>
+          </Card>
+        </Col>
+      </Row>
 
       {projection.data?.overdraftRisk ? (
-        <div className="alert alert--danger">
-          按当前收入计划与分期待扣推演，{projection.data.riskDate} 余额可能为负，最大缺口 ¥
-          {money(projection.data.maxShortfall)}。
-        </div>
+        <Alert
+          type="error"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message={`按当前收入计划与分期待扣推演，${projection.data.riskDate} 余额可能为负，最大缺口 ¥${money(projection.data.maxShortfall)}。`}
+        />
       ) : null}
 
-      <div className="toolbar">
-        <button className="button button--primary" type="button" onClick={() => setUpdating(true)}>
+      <Space wrap style={{ marginBottom: 16 }}>
+        <Button type="primary" onClick={() => setUpdating(true)}>
           更新余额
-        </button>
-        <button className="button" type="button" onClick={() => setRecording(true)}>
-          记一笔 / 转账
-        </button>
-        {account.status === 'ARCHIVED' ? <Badge tone="neutral">已归档</Badge> : null}
-        <Link className="link" to="/accounts">
-          返回账户列表
-        </Link>
-      </div>
+        </Button>
+        <Button onClick={() => setRecording(true)}>记一笔 / 转账</Button>
+        {account.status === 'ARCHIVED' ? <Tag>已归档</Tag> : null}
+        <Link to="/accounts">返回账户列表</Link>
+      </Space>
 
-      {actionError ? <p className="form-error">{actionError}</p> : null}
-
-      <div className="tabs">
-        {[
-          { key: 'recon', label: '区间对账' },
-          { key: 'snapshots', label: '余额记录' },
-          { key: 'transactions', label: '流水' },
-        ].map((item) => (
-          <button
-            key={item.key}
-            type="button"
-            className={tab === item.key ? 'tabs__item tabs__item--active' : 'tabs__item'}
-            onClick={() => setTab(item.key as Tab)}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
-
-      {tab === 'recon' ? (
-        <section className="panel">
-          <div className="panel__head">
-            <h2>区间对账</h2>
-            <select value={reconFilter} onChange={(event) => setReconFilter(event.target.value)}>
-              <option value="pending">待处理</option>
-              <option value="all">全部</option>
-              <option value="explained">已归因</option>
-              <option value="ignored">已忽略</option>
-              <option value="archived">已归档</option>
-            </select>
-          </div>
-          {intervals.data && intervals.data.length === 0 ? (
-            <EmptyState title="没有区间" description="至少需要两条余额快照才能形成区间。" />
-          ) : null}
-          {intervals.data && intervals.data.length > 0 ? (
-            <div className="interval-list">
-              {intervals.data.map((item) => (
-                <div className={item.status === 'ARCHIVED' ? 'interval interval--archived' : 'interval'} key={item.id}>
-                  <div className="interval__head">
-                    <div>
-                      <strong>
-                        {shortDate(item.startAt)} {item.startAt.slice(11, 16)} → {shortDate(item.endAt)}{' '}
-                        {item.endAt.slice(11, 16)}
-                      </strong>
-                      <span className="muted"> · {item.transactionCount} 条流水</span>
-                    </div>
-                    <div className="interval__status">
-                      {item.gapAmount === '0.00' ? (
-                        <Badge tone="ok">已平</Badge>
-                      ) : (
-                        <Badge tone={item.status === 'EXPLAINED' ? 'ok' : item.status === 'IGNORED' ? 'neutral' : 'warn'}>
-                          {GAP_LABEL[item.gapType]} {money(Math.abs(Number(item.gapAmount)))}
-                        </Badge>
-                      )}
-                      <span className="muted">{INTERVAL_STATUS_LABEL[item.status]}</span>
-                    </div>
-                  </div>
-
-                  <div className="interval__math">
-                    <span>期初 {money(item.openingBalance)}</span>
-                    <span>+ 进 {money(item.flowIn)}</span>
-                    <span>− 出 {money(item.flowOut)}</span>
-                    <span>= 预期 {money(item.expectedBalance)}</span>
-                    <span>实际 {money(item.closingBalance)}</span>
-                    {item.gapAmount !== '0.00' ? (
-                      <span className="text-warn">差额 {money(item.gapAmount)}</span>
-                    ) : null}
-                  </div>
-
-                  {item.attributions.length > 0 ? (
-                    <p className="muted">
-                      归因：
-                      {item.attributions
-                        .map((attr) => `${attr.categoryName} ${money(attr.amount)}`)
-                        .join('、')}
-                    </p>
-                  ) : null}
-
-                  {item.gapAmount !== '0.00' && item.status !== 'ARCHIVED' ? (
-                    <div className="interval__actions">
-                      <button className="button button--ghost" type="button" onClick={() => setAttributing(item)}>
-                        归因
-                      </button>
-                      <button className="link-button" type="button" onClick={() => ignore(item)}>
-                        {item.status === 'IGNORED' ? '恢复' : '忽略'}
-                      </button>
-                    </div>
-                  ) : null}
-                </div>
-              ))}
-            </div>
-          ) : null}
-        </section>
+      {actionError ? (
+        <Alert type="error" showIcon closable style={{ marginBottom: 16 }} message={actionError} onClose={() => setActionError('')} />
       ) : null}
 
-      {tab === 'snapshots' ? (
-        <section className="panel">
-          <div className="panel__head">
-            <h2>余额记录</h2>
-            <span className="muted">同日可多条，以最新一条为账户当前余额</span>
-          </div>
-          <table className="table">
-            <thead>
-              <tr>
-                <th>时刻</th>
-                <th className="align-right">余额</th>
-                <th>来源</th>
-                <th>备注</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {(snapshots.data ?? []).map((item) => (
-                <tr key={item.id}>
-                  <td>
-                    {dateTime(item.snapshotAt)}
-                    {item.initial ? <Badge tone="info">期初</Badge> : null}
-                  </td>
-                  <td className={item.balance.startsWith('-') ? 'align-right amount amount--warn' : 'align-right amount'}>
-                    ¥{money(Math.abs(Number(item.balance)))}
-                  </td>
-                  <td>{item.source === 'INITIAL' ? '初始' : '手动'}</td>
-                  <td className="muted">{item.remark ?? '—'}</td>
-                  <td className="align-right">
-                    <button className="link-button" type="button" onClick={() => setEditingSnapshot(item)}>
-                      修改
-                    </button>
-                    <button className="link-button" type="button" onClick={() => deleteSnapshot(item)}>
-                      删除
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-      ) : null}
+      <Tabs
+        activeKey={tab}
+        onChange={(key) => setTab(key as Tab)}
+        items={[
+          {
+            key: 'recon',
+            label: '区间对账',
+            children: (
+              <Card
+                extra={
+                  <Select
+                    size="small"
+                    style={{ width: 120 }}
+                    value={reconFilter}
+                    onChange={setReconFilter}
+                    options={[
+                      { value: 'pending', label: '待处理' },
+                      { value: 'all', label: '全部' },
+                      { value: 'explained', label: '已归因' },
+                      { value: 'ignored', label: '已忽略' },
+                      { value: 'archived', label: '已归档' },
+                    ]}
+                  />
+                }
+                title="区间对账"
+              >
+                {intervals.data && intervals.data.length === 0 ? (
+                  <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有区间，至少需要两条余额快照才能形成区间。" />
+                ) : null}
+                <Space direction="vertical" size={12} style={{ width: '100%' }}>
+                  {(intervals.data ?? []).map((item) => (
+                    <Card
+                      key={item.id}
+                      size="small"
+                      type="inner"
+                      title={
+                        <Space size={6} wrap>
+                          <span>
+                            {shortDate(item.startAt)} {item.startAt.slice(11, 16)} → {shortDate(item.endAt)} {item.endAt.slice(11, 16)}
+                          </span>
+                          <Typography.Text type="secondary">· {item.transactionCount} 条流水</Typography.Text>
+                        </Space>
+                      }
+                      extra={
+                        <Space size={6}>
+                          {item.gapAmount === '0.00' ? (
+                            <Tag color="green">已平</Tag>
+                          ) : (
+                            <Tag color={intervalColor(item.status)}>
+                              {GAP_LABEL[item.gapType]} {money(Math.abs(Number(item.gapAmount)))}
+                            </Tag>
+                          )}
+                          <Typography.Text type="secondary">{INTERVAL_STATUS_LABEL[item.status]}</Typography.Text>
+                        </Space>
+                      }
+                    >
+                      <Descriptions size="small" column={{ xs: 1, sm: 2, md: 6 }} colon={false}>
+                        <Descriptions.Item label="期初">{money(item.openingBalance)}</Descriptions.Item>
+                        <Descriptions.Item label="+ 进">{money(item.flowIn)}</Descriptions.Item>
+                        <Descriptions.Item label="− 出">{money(item.flowOut)}</Descriptions.Item>
+                        <Descriptions.Item label="= 预期">{money(item.expectedBalance)}</Descriptions.Item>
+                        <Descriptions.Item label="实际">{money(item.closingBalance)}</Descriptions.Item>
+                        {item.gapAmount !== '0.00' ? (
+                          <Descriptions.Item label="差额">
+                            <Typography.Text type="warning">{money(item.gapAmount)}</Typography.Text>
+                          </Descriptions.Item>
+                        ) : null}
+                      </Descriptions>
 
-      {tab === 'transactions' ? (
-        <section className="panel">
-          <div className="panel__head">
-            <h2>流水</h2>
-            <span className="muted">最近 100 条</span>
-          </div>
-          {transactions.data && transactions.data.length === 0 ? (
-            <EmptyState title="还没有流水" description="用「记一笔」录入进项/出项，或做账户间转账。" />
-          ) : null}
-          {transactions.data && transactions.data.length > 0 ? (
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>时刻</th>
-                  <th>方向</th>
-                  <th>分类</th>
-                  <th className="align-right">金额</th>
-                  <th>备注</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {transactions.data.map((tx) => (
-                  <tr key={tx.id}>
-                    <td>{dateTime(tx.occurredAt)}</td>
-                    <td>{tx.direction === 'IN' ? '进项' : '出项'}</td>
-                    <td>
-                      {tx.categoryName ?? (tx.transferGroupId ? '转账' : '—')}
-                      {tx.transferPeer ? <span className="muted"> · 对手 {tx.transferPeer}</span> : null}
-                      {tx.installmentLabel ? <Badge tone="info">{tx.installmentLabel}</Badge> : null}
-                    </td>
-                    <td className={tx.direction === 'IN' ? 'align-right amount amount--in' : 'align-right amount'}>
-                      {signedMoney(tx.amount, tx.direction)}
-                    </td>
-                    <td className="muted">{tx.remark ?? '—'}</td>
-                    <td className="align-right">
-                      <button className="link-button" type="button" onClick={() => deleteTransaction(tx.id, tx.transferGroupId)}>
-                        删除
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          ) : null}
-        </section>
-      ) : null}
+                      {item.attributions.length > 0 ? (
+                        <Typography.Paragraph type="secondary" style={{ marginBottom: 8 }}>
+                          归因：{item.attributions.map((attr) => `${attr.categoryName} ${money(attr.amount)}`).join('、')}
+                        </Typography.Paragraph>
+                      ) : null}
+
+                      {item.gapAmount !== '0.00' && item.status !== 'ARCHIVED' ? (
+                        <Space size={8}>
+                          <Button size="small" onClick={() => setAttributing(item)}>
+                            归因
+                          </Button>
+                          <Popconfirm
+                            title={item.status === 'IGNORED' ? '恢复待处理' : '忽略此差额'}
+                            description={
+                              item.status === 'IGNORED'
+                                ? '恢复后该区间重新计入待归因。'
+                                : '忽略后该区间不再计入待归因，金额不变。'
+                            }
+                            okText="确认"
+                            cancelText="取消"
+                            onConfirm={() => ignore(item)}
+                          >
+                            <Button type="link" size="small">
+                              {item.status === 'IGNORED' ? '恢复' : '忽略'}
+                            </Button>
+                          </Popconfirm>
+                        </Space>
+                      ) : null}
+                    </Card>
+                  ))}
+                </Space>
+              </Card>
+            ),
+          },
+          {
+            key: 'snapshots',
+            label: '余额记录',
+            children: (
+              <Card title="余额记录" extra={<Typography.Text type="secondary">同日可多条，以最新一条为账户当前余额</Typography.Text>}>
+                <Table
+                  rowKey="id"
+                  size="middle"
+                  pagination={false}
+                  columns={snapshotColumns}
+                  dataSource={snapshots.data ?? []}
+                  scroll={{ x: 720 }}
+                  locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有余额记录" /> }}
+                />
+              </Card>
+            ),
+          },
+          {
+            key: 'transactions',
+            label: '流水',
+            children: (
+              <Card title="流水" extra={<Typography.Text type="secondary">最近 100 条</Typography.Text>}>
+                <Table
+                  rowKey="id"
+                  size="middle"
+                  pagination={false}
+                  columns={transactionColumns}
+                  dataSource={transactions.data ?? []}
+                  scroll={{ x: 860 }}
+                  locale={{
+                    emptyText: (
+                      <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有流水，用「记一笔」录入进项/出项，或做账户间转账。" />
+                    ),
+                  }}
+                />
+              </Card>
+            ),
+          },
+        ]}
+      />
 
       {updating ? <UpdateBalanceForm account={account} onClose={() => setUpdating(false)} onSaved={reloadAll} /> : null}
       {recording ? (
@@ -353,14 +471,16 @@ export default function AccountDetail() {
         <AttributionForm interval={attributing} onClose={() => setAttributing(null)} onChanged={reloadAll} />
       ) : null}
       {editingSnapshot ? (
-        <SnapshotEditForm
-          snapshot={editingSnapshot}
-          onClose={() => setEditingSnapshot(null)}
-          onSaved={reloadAll}
-        />
+        <SnapshotEditForm snapshot={editingSnapshot} onClose={() => setEditingSnapshot(null)} onSaved={reloadAll} />
       ) : null}
     </>
   );
+}
+
+interface SnapshotValues {
+  balance: string;
+  snapshotAt: Dayjs;
+  remark?: string;
 }
 
 function SnapshotEditForm({
@@ -372,25 +492,28 @@ function SnapshotEditForm({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const [balance, setBalance] = useState(snapshot.balance);
-  const [snapshotAt, setSnapshotAt] = useState(snapshot.snapshotAt.slice(0, 16));
-  const [remark, setRemark] = useState(snapshot.remark ?? '');
-  const [error, setError] = useState('');
+  const [form] = Form.useForm<SnapshotValues>();
   const [saving, setSaving] = useState(false);
 
   const submit = async () => {
+    let values: SnapshotValues;
+    try {
+      values = await form.validateFields();
+    } catch {
+      return;
+    }
     setSaving(true);
-    setError('');
     try {
       await api.updateSnapshot(snapshot.id, {
-        balance,
-        snapshotAt: `${snapshotAt}:00+08:00`,
-        remark,
+        balance: toAmount(values.balance),
+        snapshotAt: toServerTime(values.snapshotAt.format('YYYY-MM-DDTHH:mm')),
+        remark: values.remark || undefined,
       });
+      message.success('快照已更新');
       onSaved();
       onClose();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : '保存失败');
+      message.error(reason instanceof Error ? reason.message : '保存失败');
     } finally {
       setSaving(false);
     }
@@ -399,34 +522,34 @@ function SnapshotEditForm({
   return (
     <Modal
       title="修改余额快照"
-      subtitle="修改后相邻区间会自动重算，已归因的差额会转为归档。"
-      onClose={onClose}
-      footer={
-        <>
-          <button className="button" type="button" onClick={onClose}>
-            取消
-          </button>
-          <button className="button button--primary" type="button" onClick={submit} disabled={saving}>
-            {saving ? '保存中…' : '保存'}
-          </button>
-        </>
-      }
+      open
+      onCancel={onClose}
+      onOk={submit}
+      okText="保存"
+      cancelText="取消"
+      confirmLoading={saving}
+      width={520}
     >
-      <div className="form-grid">
-        <label className="field">
-          <span className="field__label">余额（元）</span>
-          <input value={balance} onChange={(event) => setBalance(event.target.value)} inputMode="decimal" />
-        </label>
-        <label className="field">
-          <span className="field__label">时刻</span>
-          <input type="datetime-local" value={snapshotAt} onChange={(event) => setSnapshotAt(event.target.value)} />
-        </label>
-        <label className="field form-grid__full">
-          <span className="field__label">备注</span>
-          <input value={remark} onChange={(event) => setRemark(event.target.value)} maxLength={50} />
-        </label>
-        {error ? <p className="form-error form-grid__full">{error}</p> : null}
-      </div>
+      <p className="modal-hint">修改后相邻区间会自动重算，已归因的差额会转为归档。</p>
+      <Form
+        form={form}
+        layout="vertical"
+        initialValues={{
+          balance: snapshot.balance,
+          snapshotAt: parseDateTime(snapshot.snapshotAt),
+          remark: snapshot.remark ?? '',
+        }}
+      >
+        <Form.Item label="余额（元）" name="balance" rules={amountRules()}>
+          <InputNumber<string> stringMode style={{ width: '100%' }} />
+        </Form.Item>
+        <Form.Item label="时刻" name="snapshotAt" rules={[{ required: true, message: '请选择时刻' }]}>
+          <DatePicker showTime={{ format: 'HH:mm' }} format="YYYY-MM-DD HH:mm" style={{ width: '100%' }} />
+        </Form.Item>
+        <Form.Item label="备注" name="remark">
+          <Input maxLength={50} />
+        </Form.Item>
+      </Form>
     </Modal>
   );
 }

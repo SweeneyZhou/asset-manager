@@ -1,8 +1,21 @@
 import { useEffect, useState } from 'react';
+import { DatePicker, Form, Input, InputNumber, Modal, Select, message } from 'antd';
+import type { Dayjs } from 'dayjs';
 import { api } from '../../api/client';
 import type { AccountView, CategoryView } from '../../api/types';
-import Modal from '../Modal';
-import { Field } from '../Field';
+import { nowInput, parseMonth, toAmount } from '../../utils/format';
+import { amountRules } from '../../utils/validation';
+
+interface Values {
+  name: string;
+  accountId: string;
+  amount: string;
+  periodDay: number;
+  startMonth: Dayjs;
+  categoryId?: string;
+  months: number;
+  remark?: string;
+}
 
 export default function IncomePlanForm({
   accounts,
@@ -14,16 +27,8 @@ export default function IncomePlanForm({
   onSaved: () => void;
 }) {
   const active = accounts.filter((item) => item.status === 'ACTIVE');
-  const [name, setName] = useState('工资');
-  const [amount, setAmount] = useState('2800');
-  const [periodDay, setPeriodDay] = useState('28');
-  const [accountId, setAccountId] = useState(String(active[0]?.id ?? ''));
-  const [categoryId, setCategoryId] = useState('');
-  const [months, setMonths] = useState('12');
-  const [startMonth, setStartMonth] = useState(new Date().toISOString().slice(0, 7));
-  const [remark, setRemark] = useState('');
+  const [form] = Form.useForm<Values>();
   const [categories, setCategories] = useState<CategoryView[]>([]);
-  const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -31,28 +36,36 @@ export default function IncomePlanForm({
       const income = list.filter((item) => item.direction === 'IN');
       setCategories(income);
       const salary = income.find((item) => item.name === '工资');
-      setCategoryId(salary ? String(salary.id) : '');
+      if (salary) {
+        form.setFieldValue('categoryId', String(salary.id));
+      }
     });
-  }, []);
+  }, [form]);
 
   const submit = async () => {
+    let values: Values;
+    try {
+      values = await form.validateFields();
+    } catch {
+      return;
+    }
     setSaving(true);
-    setError('');
     try {
       await api.createIncomePlan({
-        name: name.trim(),
-        amount,
-        periodDay: Number(periodDay),
-        accountId: Number(accountId),
-        categoryId: categoryId ? Number(categoryId) : undefined,
-        startMonth: `${startMonth}-01`,
-        months: Number(months),
-        remark: remark || undefined,
+        name: values.name.trim(),
+        amount: toAmount(values.amount),
+        periodDay: values.periodDay,
+        accountId: Number(values.accountId),
+        categoryId: values.categoryId ? Number(values.categoryId) : undefined,
+        startMonth: `${values.startMonth.format('YYYY-MM')}-01`,
+        months: values.months,
+        remark: values.remark || undefined,
       });
+      message.success('收入计划已创建');
       onSaved();
       onClose();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : '保存失败');
+      message.error(reason instanceof Error ? reason.message : '保存失败');
     } finally {
       setSaving(false);
     }
@@ -61,59 +74,61 @@ export default function IncomePlanForm({
   return (
     <Modal
       title="新增收入计划"
-      subtitle="从起始月份起按工资日自动生成未来期次（至少覆盖 12 个月），到期再确认实际到账。"
-      onClose={onClose}
-      footer={
-        <>
-          <button className="button" type="button" onClick={onClose}>
-            取消
-          </button>
-          <button className="button button--primary" type="button" onClick={submit} disabled={saving}>
-            {saving ? '保存中…' : '保存'}
-          </button>
-        </>
-      }
+      open
+      onCancel={onClose}
+      onOk={submit}
+      okText="保存"
+      cancelText="取消"
+      confirmLoading={saving}
+      width={640}
     >
-      <div className="form-grid">
-        <Field label="计划名称">
-          <input value={name} onChange={(event) => setName(event.target.value)} maxLength={30} />
-        </Field>
-        <Field label="账户">
-          <select value={accountId} onChange={(event) => setAccountId(event.target.value)}>
-            {active.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="每期金额（元）">
-          <input value={amount} onChange={(event) => setAmount(event.target.value)} inputMode="decimal" />
-        </Field>
-        <Field label="每月到账日" hint="29~31 号遇小月顺延到月末">
-          <input value={periodDay} onChange={(event) => setPeriodDay(event.target.value)} inputMode="numeric" />
-        </Field>
-        <Field label="起始月份" hint="此前的历史收入请用「记一笔收入」补">
-          <input type="month" value={startMonth} onChange={(event) => setStartMonth(event.target.value)} />
-        </Field>
-        <Field label="到账分类">
-          <select value={categoryId} onChange={(event) => setCategoryId(event.target.value)}>
-            <option value="">其他收入</option>
-            {categories.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="生成月数" hint="至少覆盖未来 12 个月">
-          <input value={months} onChange={(event) => setMonths(event.target.value)} inputMode="numeric" />
-        </Field>
-        <Field label="备注（选填）" className="form-grid__full">
-          <input value={remark} onChange={(event) => setRemark(event.target.value)} maxLength={100} />
-        </Field>
-        {error ? <p className="form-error form-grid__full">{error}</p> : null}
-      </div>
+      <p className="modal-hint">从起始月份起按工资日自动生成未来期次（至少覆盖 12 个月），到期再确认实际到账。</p>
+      <Form
+        form={form}
+        layout="vertical"
+        initialValues={{
+          name: '工资',
+          amount: '2800',
+          periodDay: 28,
+          months: 12,
+          startMonth: parseMonth(nowInput()),
+          accountId: String(active[0]?.id ?? ''),
+        }}
+      >
+        <Form.Item label="计划名称" name="name" rules={[{ required: true, message: '请输入计划名称' }]}>
+          <Input maxLength={30} />
+        </Form.Item>
+        <Form.Item label="账户" name="accountId" rules={[{ required: true, message: '请选择账户' }]}>
+          <Select options={active.map((item) => ({ value: String(item.id), label: item.name }))} placeholder="选择账户" />
+        </Form.Item>
+        <Form.Item label="每期金额（元）" name="amount" rules={amountRules()}>
+          <InputNumber<string> stringMode style={{ width: '100%' }} />
+        </Form.Item>
+        <Form.Item label="每月到账日" name="periodDay" rules={[{ required: true, message: '请输入到账日' }]} extra="29~31 号遇小月顺延到月末">
+          <InputNumber min={1} max={31} precision={0} style={{ width: '100%' }} addonAfter="日" />
+        </Form.Item>
+        <Form.Item
+          label="起始月份"
+          name="startMonth"
+          rules={[{ required: true, message: '请选择起始月份' }]}
+          extra="此前的历史收入请用「记一笔收入」补"
+        >
+          <DatePicker picker="month" format="YYYY-MM" style={{ width: '100%' }} />
+        </Form.Item>
+        <Form.Item label="到账分类" name="categoryId">
+          <Select
+            allowClear
+            placeholder="其他收入"
+            options={categories.map((item) => ({ value: String(item.id), label: item.name }))}
+          />
+        </Form.Item>
+        <Form.Item label="生成月数" name="months" rules={[{ required: true, message: '请输入生成月数' }]} extra="至少覆盖未来 12 个月">
+          <InputNumber min={1} precision={0} style={{ width: '100%' }} addonAfter="个月" />
+        </Form.Item>
+        <Form.Item label="备注（选填）" name="remark">
+          <Input maxLength={100} />
+        </Form.Item>
+      </Form>
     </Modal>
   );
 }

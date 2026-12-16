@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Route, Routes } from 'react-router-dom';
+import { Spin } from 'antd';
 import { AppProvider } from './AppContext';
 import { api, clearAuth } from './api/client';
 import AppLayout from './layouts/AppLayout';
@@ -39,7 +40,12 @@ export default function App() {
   }, []);
 
   if (authState === 'checking') {
-    return <div className="boot">加载中…</div>;
+    return (
+      <div className="app-boot">
+        <Spin size="large" />
+        <span>加载中…</span>
+      </div>
+    );
   }
 
   if (authState === 'need-login') {

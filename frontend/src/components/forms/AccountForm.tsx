@@ -1,48 +1,51 @@
 import { useState } from 'react';
-import type { FormEvent } from 'react';
+import { DatePicker, Form, Input, InputNumber, Modal, Select, message } from 'antd';
+import type { Dayjs } from 'dayjs';
 import { api } from '../../api/client';
-import { ACCOUNT_TYPE_LABEL, today } from '../../utils/format';
-import Modal from '../Modal';
-import { Field } from '../Field';
+import { ACCOUNT_TYPE_LABEL, parseDay, toAmount, today } from '../../utils/format';
+import { amountRules } from '../../utils/validation';
 
 const TYPES = ['BANK_CARD', 'PAYMENT', 'MONEY_FUND', 'CASH', 'PREPAID', 'CREDIT_CARD', 'LOAN', 'OTHER'];
 
+interface Values {
+  name: string;
+  type: string;
+  nature: string;
+  balance: string;
+  startDate: Dayjs;
+  institution?: string;
+  accountNoTail?: string;
+  remark?: string;
+}
+
 export default function AccountForm({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
-  const [name, setName] = useState('');
-  const [type, setType] = useState('BANK_CARD');
-  const [nature, setNature] = useState('ASSET');
-  const [balance, setBalance] = useState('');
-  const [startDate, setStartDate] = useState(today());
-  const [institution, setInstitution] = useState('');
-  const [tail, setTail] = useState('');
-  const [remark, setRemark] = useState('');
-  const [error, setError] = useState('');
+  const [form] = Form.useForm<Values>();
   const [saving, setSaving] = useState(false);
 
-  const changeType = (value: string) => {
-    setType(value);
-    setNature(value === 'CREDIT_CARD' || value === 'LOAN' ? 'LIABILITY' : 'ASSET');
-  };
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
+  const submit = async () => {
+    let values: Values;
+    try {
+      values = await form.validateFields();
+    } catch {
+      return;
+    }
     setSaving(true);
-    setError('');
     try {
       await api.createAccount({
-        name: name.trim(),
-        type,
-        nature,
-        balance,
-        startDate,
-        institution: institution || undefined,
-        accountNoTail: tail || undefined,
-        remark: remark || undefined,
+        name: values.name.trim(),
+        type: values.type,
+        nature: values.nature,
+        balance: toAmount(values.balance),
+        startDate: values.startDate.format('YYYY-MM-DD'),
+        institution: values.institution || undefined,
+        accountNoTail: values.accountNoTail || undefined,
+        remark: values.remark || undefined,
       });
+      message.success('账户已创建');
       onSaved();
       onClose();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : '保存失败');
+      message.error(reason instanceof Error ? reason.message : '保存失败');
     } finally {
       setSaving(false);
     }
@@ -51,61 +54,63 @@ export default function AccountForm({ onClose, onSaved }: { onClose: () => void;
   return (
     <Modal
       title="新增账户"
-      subtitle="创建时会自动生成期初快照，余额是后续对账的锚点。"
-      onClose={onClose}
-      footer={
-        <>
-          <button className="button" type="button" onClick={onClose}>
-            取消
-          </button>
-          <button className="button button--primary" type="submit" form="account-form" disabled={saving}>
-            {saving ? '保存中…' : '保存'}
-          </button>
-        </>
-      }
+      open
+      onCancel={onClose}
+      onOk={submit}
+      okText="保存"
+      cancelText="取消"
+      confirmLoading={saving}
+      width={640}
     >
-      <form id="account-form" className="form-grid" onSubmit={submit}>
-        <Field label="账户名称" hint="1~20 字，不可重名">
-          <input value={name} onChange={(event) => setName(event.target.value)} required maxLength={20} />
-        </Field>
-        <Field label="账户类型">
-          <select value={type} onChange={(event) => changeType(event.target.value)}>
-            {TYPES.map((item) => (
-              <option key={item} value={item}>
-                {ACCOUNT_TYPE_LABEL[item]}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="账户性质">
-          <select value={nature} onChange={(event) => setNature(event.target.value)}>
-            <option value="ASSET">资产账户</option>
-            <option value="LIABILITY">负债账户（信用卡/花呗）</option>
-          </select>
-        </Field>
-        <Field label={nature === 'LIABILITY' ? '当前欠款（元）' : '当前余额（元）'}>
-          <input
-            value={balance}
-            onChange={(event) => setBalance(event.target.value)}
-            placeholder="0.00"
-            inputMode="decimal"
-            required
+      <p className="modal-hint">创建时会自动生成期初快照，余额是后续对账的锚点。</p>
+      <Form
+        form={form}
+        layout="vertical"
+        initialValues={{ type: 'BANK_CARD', nature: 'ASSET', startDate: parseDay(today()) }}
+        onValuesChange={(changed: Partial<Values>) => {
+          if (changed.type) {
+            form.setFieldValue('nature', changed.type === 'CREDIT_CARD' || changed.type === 'LOAN' ? 'LIABILITY' : 'ASSET');
+          }
+        }}
+      >
+        <Form.Item label="账户名称" name="name" rules={[{ required: true, message: '请输入账户名称' }]} extra="1~20 字，不可重名">
+          <Input maxLength={20} placeholder="如：招行工资卡" />
+        </Form.Item>
+        <Form.Item label="账户类型" name="type" rules={[{ required: true }]}>
+          <Select
+            options={TYPES.map((item) => ({ value: item, label: ACCOUNT_TYPE_LABEL[item] }))}
+            placeholder="选择账户类型"
           />
-        </Field>
-        <Field label="起用日期">
-          <input type="date" value={startDate} max={today()} onChange={(event) => setStartDate(event.target.value)} />
-        </Field>
-        <Field label="开户机构（选填）">
-          <input value={institution} onChange={(event) => setInstitution(event.target.value)} maxLength={20} />
-        </Field>
-        <Field label="尾号（选填）">
-          <input value={tail} onChange={(event) => setTail(event.target.value)} maxLength={8} />
-        </Field>
-        <Field label="备注（选填）">
-          <input value={remark} onChange={(event) => setRemark(event.target.value)} maxLength={50} />
-        </Field>
-        {error ? <p className="form-error form-grid__full">{error}</p> : null}
-      </form>
+        </Form.Item>
+        <Form.Item label="账户性质" name="nature" rules={[{ required: true }]}>
+          <Select
+            options={[
+              { value: 'ASSET', label: '资产账户' },
+              { value: 'LIABILITY', label: '负债账户（信用卡/花呗）' },
+            ]}
+          />
+        </Form.Item>
+        <Form.Item
+          label="当前余额 / 欠款（元）"
+          name="balance"
+          rules={amountRules()}
+          extra="负债账户按欠款正数录入，系统以负数余额参与对账"
+        >
+          <InputNumber<string> stringMode style={{ width: '100%' }} placeholder="0.00" autoFocus />
+        </Form.Item>
+        <Form.Item label="起用日期" name="startDate" rules={[{ required: true, message: '请选择起用日期' }]}>
+          <DatePicker style={{ width: '100%' }} format="YYYY-MM-DD" disabledDate={(current) => current && current.isAfter(parseDay(today()), 'day')} />
+        </Form.Item>
+        <Form.Item label="开户机构（选填）" name="institution">
+          <Input maxLength={20} placeholder="如：招商银行" />
+        </Form.Item>
+        <Form.Item label="尾号（选填）" name="accountNoTail">
+          <Input maxLength={8} placeholder="如：8888" />
+        </Form.Item>
+        <Form.Item label="备注（选填）" name="remark">
+          <Input maxLength={50} />
+        </Form.Item>
+      </Form>
     </Modal>
   );
 }

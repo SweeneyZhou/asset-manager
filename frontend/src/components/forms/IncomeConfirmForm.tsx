@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { today } from '../../utils/format';
-import Modal from '../Modal';
-import { Field } from '../Field';
+import { DatePicker, Form, InputNumber, Modal, message } from 'antd';
+import type { Dayjs } from 'dayjs';
+import { parseDay, toAmount, today } from '../../utils/format';
+import { amountRules } from '../../utils/validation';
 
 interface Props {
   title: string;
@@ -12,30 +13,32 @@ interface Props {
   onClose: () => void;
 }
 
+interface Values {
+  actualDate: Dayjs;
+  actualAmount: string;
+}
+
 /**
  * 确认到账：金额可改，实际到账日可提前（默认今天）但不能晚于今天。
  */
-export default function IncomeConfirmForm({
-  title,
-  subtitle,
-  plannedDate,
-  plannedAmount,
-  onSubmit,
-  onClose,
-}: Props) {
-  const [actualDate, setActualDate] = useState(today() < plannedDate ? today() : plannedDate);
-  const [actualAmount, setActualAmount] = useState(plannedAmount);
-  const [error, setError] = useState('');
+export default function IncomeConfirmForm({ title, subtitle, plannedDate, plannedAmount, onSubmit, onClose }: Props) {
+  const [form] = Form.useForm<Values>();
   const [saving, setSaving] = useState(false);
 
   const submit = async () => {
-    setSaving(true);
-    setError('');
+    let values: Values;
     try {
-      await onSubmit({ actualDate, actualAmount });
+      values = await form.validateFields();
+    } catch {
+      return;
+    }
+    setSaving(true);
+    try {
+      await onSubmit({ actualDate: values.actualDate.format('YYYY-MM-DD'), actualAmount: toAmount(values.actualAmount) });
+      message.success('已确认到账');
       onClose();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : '保存失败');
+      message.error(reason instanceof Error ? reason.message : '保存失败');
     } finally {
       setSaving(false);
     }
@@ -44,33 +47,34 @@ export default function IncomeConfirmForm({
   return (
     <Modal
       title={title}
-      subtitle={subtitle}
-      onClose={onClose}
-      footer={
-        <>
-          <button className="button" type="button" onClick={onClose}>
-            取消
-          </button>
-          <button className="button button--primary" type="button" onClick={submit} disabled={saving}>
-            {saving ? '保存中…' : '确认到账'}
-          </button>
-        </>
-      }
+      open
+      onCancel={onClose}
+      onOk={submit}
+      okText="确认到账"
+      cancelText="取消"
+      confirmLoading={saving}
+      width={520}
     >
-      <div className="form-grid">
-        <Field label="实际到账日" hint="可提前，最晚只能是今天">
-          <input
-            type="date"
-            value={actualDate}
-            max={today()}
-            onChange={(event) => setActualDate(event.target.value)}
+      <p className="modal-hint">{subtitle}</p>
+      <Form
+        form={form}
+        layout="vertical"
+        initialValues={{
+          actualDate: parseDay(today() < plannedDate ? today() : plannedDate),
+          actualAmount: plannedAmount,
+        }}
+      >
+        <Form.Item label="实际到账日" name="actualDate" rules={[{ required: true, message: '请选择到账日' }]} extra="可提前，最晚只能是今天">
+          <DatePicker
+            format="YYYY-MM-DD"
+            style={{ width: '100%' }}
+            disabledDate={(current) => current && current.isAfter(parseDay(today()), 'day')}
           />
-        </Field>
-        <Field label="实际金额（元）" hint={`计划金额 ${plannedAmount}`}>
-          <input value={actualAmount} onChange={(event) => setActualAmount(event.target.value)} inputMode="decimal" />
-        </Field>
-        {error ? <p className="form-error form-grid__full">{error}</p> : null}
-      </div>
+        </Form.Item>
+        <Form.Item label="实际金额（元）" name="actualAmount" rules={amountRules()} extra={`计划金额 ${plannedAmount}`}>
+          <InputNumber<string> stringMode style={{ width: '100%' }} />
+        </Form.Item>
+      </Form>
     </Modal>
   );
 }
