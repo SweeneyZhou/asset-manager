@@ -110,13 +110,35 @@ backend\start.cmd
 仓库内置 `.devcontainer/`，新成员无需在本机安装 Java、Node、PostgreSQL，打开即可开发。
 
 - `devcontainer.json`：用 `dockerComposeFile` 起 `dev` 服务，工作目录 `/workspaces/asset-manager`；features 安装 Java 17（含 Maven）与 Node 20；转发 5173 / 8080 / 5432；容器创建后执行 `post-create.sh`。
-- `docker-compose.yml`：`dev` 容器（`mcr.microsoft.com/devcontainers/base:ubuntu`）挂载仓库，注入 `DB_URL=jdbc:postgresql://db:5432/asset_manager`、`DB_USERNAME` / `DB_PASSWORD = asset_manager`、`SERVER_PORT=8080`，等 `db` 健康后启动；`db` 为 `postgres:15`，健康检查用 `pg_isready`，数据落在 `postgres-data` 卷。
+- `docker-compose.yml`：`dev` 容器（`mcr.microsoft.com/devcontainers/base:ubuntu`）挂载仓库，注入 `DB_URL=jdbc:postgresql://db:5432/asset_manager`、`DB_USERNAME` / `DB_PASSWORD = asset_manager`、`SERVER_PORT=8080`，等 `db` 健康后启动；`db` 为 `postgres:15`，健康检查用 `pg_isready`，数据落在 `postgres-data` 卷；`frontend/node_modules` 与 `backend/target` 各用一个命名卷隔离（`frontend-node-modules`、`backend-target`）。
 - `post-create.sh`：进入 `frontend` 执行 `npm install`，失败即退出；不安装 Node / Java 本身（由 features 提供）。
 
 使用方式：
 
 1. **VS Code**：安装 Dev Containers 扩展 → 打开仓库 → 命令面板执行 `Dev Containers: Reopen in Container`，首次构建完成后自动安装前端依赖。
 2. **GitHub Codespaces**：仓库页 `Code` → `Codespaces` → `Create codespace on main`。
+
+> 已存在的容器需要拉取本次改动后执行一次 **Dev Containers: Rebuild Container**（Codespaces 用 `Codespaces: Rebuild Container`），新增的两个命名卷才会生效。
+
+**两个命名卷的作用**
+
+- `frontend-node-modules`：挂到 `frontend/node_modules`。容器里 `npm install` 的产物留在卷内，不会写进宿主机工作区；宿主机（可能是 Windows/macOS）已有的 `node_modules` 也不会被带进容器。
+- `backend-target`：挂到 `backend/target`。Maven 构建产物同理隔离，避免宿主机与容器的 class/jar 互相干扰。
+- 两者都设置 `volume.nocopy: true`，首次创建空卷时不会把工作区已有内容复制进卷。
+
+**只重置这两个依赖卷**（不要动 `postgres-data`，删除它会清空数据库）：
+
+```bash
+# 1. 停止并删除 dev 容器（不会删卷）
+docker compose -f .devcontainer/docker-compose.yml rm -sf dev
+
+# 2. 只删两个依赖卷，保留 postgres-data
+docker volume rm $(docker volume ls -q --filter name=frontend-node-modules) $(docker volume ls -q --filter name=backend-target)
+
+# 3. 重新 Reopen / Rebuild Container：post-create.sh 会重新 npm install，backend/target 在首次 Maven 构建时自动重建
+```
+
+> 只有需要连数据库一起清空时才用 `docker compose -f .devcontainer/docker-compose.yml down -v`，它会同时删除 `postgres-data`。
 
 容器内启动：
 

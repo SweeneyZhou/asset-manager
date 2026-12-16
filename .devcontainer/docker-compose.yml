@@ -4,6 +4,17 @@ services:
     command: sleep infinity
     volumes:
       - ..:/workspaces/asset-manager:cached
+      # 依赖与构建产物放命名卷，避免宿主机（Windows/macOS）已有内容污染容器
+      - type: volume
+        source: frontend-node-modules
+        target: /workspaces/asset-manager/frontend/node_modules
+        volume:
+          nocopy: true
+      - type: volume
+        source: backend-target
+        target: /workspaces/asset-manager/backend/target
+        volume:
+          nocopy: true
     environment:
       DB_URL: jdbc:postgresql://db:5432/asset_manager
       DB_USERNAME: asset_manager
@@ -30,3 +41,5 @@ services:
 
 volumes:
   postgres-data:
+  frontend-node-modules:
+  backend-target:
