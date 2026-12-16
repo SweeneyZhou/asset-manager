@@ -12,9 +12,9 @@
       "version": "20"
     }
   },
-  "forwardPorts": [5173, 8080, 5432],
+  "forwardPorts": [8000, 8080, 5432],
   "portsAttributes": {
-    "5173": {
+    "8000": {
       "label": "frontend (Vite)",
       "onAutoForward": "notify"
     },

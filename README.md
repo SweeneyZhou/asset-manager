@@ -60,7 +60,7 @@ mvn spring-boot:run          # http://localhost:8080
 # 3. 前端
 cd frontend
 npm install
-npm run dev                  # http://localhost:5173
+npm run dev                  # http://localhost:8000
 ```
 
 前端默认把 `/api` 代理到 `http://localhost:8080`（`VITE_DEV_PROXY_TARGET` 可改）。
@@ -84,7 +84,7 @@ npm run dev                  # http://localhost:5173
 1. 先启动 PostgreSQL（默认 `localhost:5432`，连接串见下文「配置项」）。
 2. 双击 `backend/start.cmd`，检查通过后执行 `mvn spring-boot:run`，后端监听 8080。
 3. 首次双击 `frontend/start.cmd` 会自动执行 `npm install` 安装前端依赖（`node_modules` 缺失、缺少 `vite`，或 `package.json` / `package-lock.json` 与上次安装快照不一致时触发），安装成功后自动继续启动。
-4. 双击 `frontend/start.cmd`，执行 `npm run dev`，前端监听 5173。
+4. 双击 `frontend/start.cmd`，执行 `npm run dev`，前端监听 8000。
 
 脚本行为：
 
@@ -109,7 +109,7 @@ backend\start.cmd
 
 仓库内置 `.devcontainer/`，新成员无需在本机安装 Java、Node、PostgreSQL，打开即可开发。
 
-- `devcontainer.json`：用 `dockerComposeFile` 起 `dev` 服务，工作目录 `/workspaces/asset-manager`；features 安装 Java 17（含 Maven）与 Node 20；转发 5173 / 8080 / 5432；容器创建后执行 `post-create.sh`。
+- `devcontainer.json`：用 `dockerComposeFile` 起 `dev` 服务，工作目录 `/workspaces/asset-manager`；features 安装 Java 17（含 Maven）与 Node 20；转发 8000 / 8080 / 5432；容器创建后执行 `post-create.sh`。
 - `docker-compose.yml`：`dev` 容器（`mcr.microsoft.com/devcontainers/base:ubuntu`）挂载仓库，注入 `DB_URL=jdbc:postgresql://db:5432/asset_manager`、`DB_USERNAME` / `DB_PASSWORD = asset_manager`、`SERVER_PORT=8080`，等 `db` 健康后启动；`db` 为 `postgres:15`，健康检查用 `pg_isready`，数据落在 `postgres-data` 卷；`frontend/node_modules` 与 `backend/target` 各用一个命名卷隔离（`frontend-node-modules`、`backend-target`）。
 - `post-create.sh`：进入 `frontend` 执行 `npm install`，失败即退出；不安装 Node / Java 本身（由 features 提供）。
 
@@ -180,7 +180,7 @@ docker compose down          # 保留数据卷
 | `FLYWAY_ENABLED` | true | 迁移开关 |
 | `APP_AUTH_ENABLED` | false | 是否要求登录 |
 | `APP_AUTH_USERNAME` / `APP_AUTH_PASSWORD` | admin / 空 | 单用户账号密码（开启鉴权时密码必填） |
-| `APP_CORS_ALLOWED_ORIGINS` | localhost:5173 | 允许跨域来源 |
+| `APP_CORS_ALLOWED_ORIGINS` | localhost:8000 | 允许跨域来源 |
 | `APP_VERSION` | 0.1.0 | `/api/system/info` 展示 |
 | `VITE_API_BASE_URL` | /api | 前端 API 基础地址（构建期） |
 | `VITE_DEV_PROXY_TARGET` | http://localhost:8080 | 本地开发代理目标 |

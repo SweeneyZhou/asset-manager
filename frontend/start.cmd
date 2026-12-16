@@ -156,7 +156,7 @@ if not defined NEED_INSTALL echo [检查通过] 前端依赖已安装，且与�
 
 rem ---------------- 运行 ----------------
 echo.
-echo 后端地址与端口沿用现有配置（Vite 默认端口 5173，接口地址见 src/api/client.ts）。
+echo 后端地址与端口沿用现有配置（Vite 默认端口 8000，接口地址见 src/api/client.ts）。
 echo 如需修改开发端口，请使用 Vite 参数或项目已有配置，本脚本不改写任何配置。
 echo 后端默认地址: http://localhost:8080
 echo.
