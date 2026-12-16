@@ -162,6 +162,7 @@ cd frontend && npm run dev -- --host 0.0.0.0
 - 日志与 PID 都在 `/tmp/asset-manager/`：`backend.log`、`frontend.log`、`status.log`（启动与就绪状态）、`backend.pid`、`frontend.pid`。
 - 停止 / 重启：`bash .devcontainer/stop-dev.sh` 停止两个进程；`bash .devcontainer/start-dev.sh` 重新拉起（或重建容器）。
 - 后端热更新：改了 Java 后由 Java 扩展自动编译到 `target/classes`（`java.autobuild.enabled: true`），`spring-boot-devtools` 监听到 classpath 变化后自动重启，无需手动 `mvn`。
+- 健康检查：开发环境（容器与 `backend/start.cmd` 都设置了 `SPRING_PROFILES_ACTIVE=dev`）访问 `/api/health` 会返回数据库、JVM、运行时长等中文详情；生产未启用 dev profile，只返回精简的 `status` / `service` / `serverTime`。
 - 前端热更新：Vite HMR 直接生效；`server.watch` 已开 `usePolling: true`（`interval: 300`），Windows 挂载到容器时也能监听到文件变化；端口固定 8000（`strictPort`）。
 - 首次启动时 Maven 需要下载依赖（可能数分钟），期间 `status.log` 会显示后端仍在等待；后续启动会快很多。
 

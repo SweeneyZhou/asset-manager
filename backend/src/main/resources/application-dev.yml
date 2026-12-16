@@ -1,0 +1,4 @@
+# 本地开发 profile：/api/health 返回数据库与 JVM 详情；生产不启用该 profile
+app:
+  health:
+    detailed: true

@@ -55,6 +55,9 @@ management:
 
 app:
   version: ${APP_VERSION:0.1.0}
+  health:
+    # 仅 dev profile 打开详情；生产保持精简响应
+    detailed: ${APP_HEALTH_DETAILED:false}
   cors:
     allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:http://localhost:8000,http://127.0.0.1:8000,http://localhost:5173,http://127.0.0.1:5173}
   auth:

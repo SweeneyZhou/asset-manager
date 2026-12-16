@@ -94,6 +94,10 @@ echo   set DB_USERNAME=asset
 echo   set DB_PASSWORD=你的密码
 echo 启动前请确认 PostgreSQL 已运行（库结构由 Flyway 自动迁移）。
 echo.
+rem 本地开发固定 dev profile：/api/health 返回中文详情（生产 compose 不设置）
+set "SPRING_PROFILES_ACTIVE=dev"
+echo 已设置 SPRING_PROFILES_ACTIVE=dev（/api/health 返回详情）。
+echo.
 echo 正在执行: mvn spring-boot:run （后端默认端口 8080）
 echo 按 Ctrl+C 可停止服务。
 echo.
