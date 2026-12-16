@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.assetmanager.dto.HealthDetailResponse;
 import com.assetmanager.dto.HealthResponse;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
 import java.sql.SQLException;
@@ -136,7 +137,7 @@ class HealthControllerTest {
         assertThat(detail.database().statusText()).isEqualTo("连接异常");
         assertThat(detail.database().product()).isEqualTo("未知");
 
-        String json = new ObjectMapper().writeValueAsString(detail);
+        String json = new ObjectMapper().registerModule(new JavaTimeModule()).writeValueAsString(detail);
         assertThat(json).doesNotContain("top-secret", "jdbc:postgresql", "user=", "password=");
     }
 }

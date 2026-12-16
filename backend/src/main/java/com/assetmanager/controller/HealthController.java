@@ -11,6 +11,7 @@ import java.util.Arrays;
 import javax.sql.DataSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.env.Environment;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -40,6 +41,8 @@ public class HealthController {
     private final DataSource dataSource;
     private final RuntimeMXBean runtimeMXBean;
 
+    // 类里另有一个包级构造器供测试注入 RuntimeMXBean，这里显式标注由 Spring 选择
+    @Autowired
     public HealthController(
             @Value("${spring.application.name:asset-manager-backend}") String applicationName,
             @Value("${app.health.detailed:false}") boolean detailed,
