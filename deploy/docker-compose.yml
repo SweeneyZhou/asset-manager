@@ -1,0 +1,92 @@
+# 个人资产管理 - 本地/单机部署编排
+# 启动：cd deploy && cp .env.example .env && docker compose up -d --build
+# 访问：http://localhost:${NGINX_PORT:-8080}
+
+name: asset-manager
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: asset-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-asset_manager}
+      POSTGRES_USER: ${POSTGRES_USER:-asset}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-asset_local_pwd}
+      TZ: ${TZ:-Asia/Shanghai}
+      PGTZ: ${TZ:-Asia/Shanghai}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+    networks:
+      - asset-net
+
+  backend:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    container_name: asset-backend
+    restart: unless-stopped
+    environment:
+      # 数据库连接全部走环境变量，代码中不写死
+      DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-asset_manager}
+      DB_USERNAME: ${POSTGRES_USER:-asset}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-asset_local_pwd}
+      APP_VERSION: ${APP_VERSION:-0.1.0}
+      APP_CORS_ALLOWED_ORIGINS: ${APP_CORS_ALLOWED_ORIGINS:-http://localhost:8080}
+      # 鉴权入口预留：开启后 /api/** 需要密码登录（当前为 HTTP Basic 占位实现）
+      APP_AUTH_ENABLED: ${APP_AUTH_ENABLED:-false}
+      APP_AUTH_USERNAME: ${APP_AUTH_USERNAME:-admin}
+      APP_AUTH_PASSWORD: ${APP_AUTH_PASSWORD:-}
+      TZ: ${TZ:-Asia/Shanghai}
+    depends_on:
+      # 等数据库健康检查通过后再启动，避免 Flyway 连接失败
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 40s
+    networks:
+      - asset-net
+
+  nginx:
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api}
+    container_name: asset-nginx
+    restart: unless-stopped
+    ports:
+      - "${NGINX_PORT:-8080}:80"
+    volumes:
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      # 等后端健康后再对外提供页面，避免首屏请求 502
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost/healthz || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    networks:
+      - asset-net
+
+volumes:
+  pgdata:
+    name: asset-pgdata
+
+networks:
+  asset-net:
+    name: asset-net
+    driver: bridge

@@ -1,0 +1,34 @@
+# 依赖与构建产物
+node_modules/
+dist/
+target/
+*.class
+*.jar
+!.mvn/wrapper/maven-wrapper.jar
+
+# 环境变量
+.env
+.env.local
+.env.*.local
+deploy/.env
+
+# IDE / 系统
+.idea/
+.vscode/
+*.iml
+.DS_Store
+*.log
+npm-debug.log*
+
+# 打包产物
+*.zip
+
+# 本地临时数据库
+*.db
+*.db-journal
+*.mv.db
+*.trace.db
+*.sqlite
+*.sqlite3
+/tmp/
+/data/
